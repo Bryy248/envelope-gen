@@ -1,0 +1,151 @@
+// Heavy jobs, runnable in the worker or (fallback) on the main thread. Pure: input params in, new params + data out.
+import { createCtx, type Box6, type LayerTargets } from '../core/context';
+import { computeDesign, rankCities, type CityRank } from '../core/evaluate';
+import { analyzeImage, matchImage } from '../core/image/match';
+import { boRun, sensitivityRun, type BoState, type Doe, type Sensitivity } from '../core/ml/doe';
+import { epwOutliers, type OutlierResult } from '../core/ml/isoforest';
+import { knnRun, type KnnResult } from '../core/ml/knn';
+import { nsgaRun, type NsgaResult } from '../core/ml/nsga2';
+import { surTrain, type Surrogate } from '../core/ml/surrogate';
+import {
+  compareAll,
+  compareTypes,
+  optimizeMetric,
+  paretoSample,
+  runOptimize,
+  runOptimizeKinetic,
+  shuffleMassing,
+  shuffleSeed,
+  type CompareAllRow,
+  type ParetoPoint,
+  type TuneMetric,
+} from '../core/optimize';
+import { packBuild, packMetrics, type PackedMetrics } from '../core/serialize';
+import type { Build, DesignParams, ImageState, SunPos } from '../core/types';
+import { mulberry32 } from '../lib/math';
+
+export type Job =
+  | { kind: 'compute' }
+  | { kind: 'optimize'; useBo: boolean }
+  | { kind: 'kinetic'; useBo: boolean }
+  | { kind: 'compareTypes'; useBo: boolean }
+  | { kind: 'massShuffle' }
+  | { kind: 'seedShuffle' }
+  | { kind: 'metric'; key: TuneMetric }
+  | { kind: 'compareAll' }
+  | { kind: 'pareto'; n: number }
+  | { kind: 'sensitivity' }
+  | { kind: 'bo'; nIt: number }
+  | { kind: 'nsga' }
+  | { kind: 'knn'; k: number }
+  | { kind: 'surrogate'; doe: Doe | null }
+  | { kind: 'matchImage'; useBo: boolean }
+  | { kind: 'outliers' }
+  | { kind: 'rank' };
+
+export interface JobInput {
+  S: DesignParams;
+  osm: { boxes: Box6[]; src: string };
+  xt: LayerTargets;
+  seed?: number | null;
+}
+
+export interface Computed {
+  B: Build;
+  M: PackedMetrics;
+  SUN: SunPos;
+}
+
+export interface JobOutput {
+  /** params after the job (without epw/img payloads); undefined when the job does not change the design */
+  S?: DesignParams;
+  img?: ImageState | null;
+  result?: Computed;
+  message?: string;
+  rank?: CityRank[];
+  compareAll?: CompareAllRow[];
+  pareto?: ParetoPoint[];
+  sensitivity?: Sensitivity;
+  bo?: BoState;
+  nsga?: NsgaResult;
+  knn?: KnnResult;
+  surrogate?: { sur: Surrogate; doe: Doe };
+  outliers?: OutlierResult;
+}
+
+export type Progress = (fraction: number, message?: string) => void;
+
+/** Expected physics evaluations per job, for progress bars. */
+const EXPECTED: Partial<Record<Job['kind'], number>> = {
+  optimize: 37,
+  kinetic: 43,
+  compareTypes: 84,
+  massShuffle: 9,
+  seedShuffle: 5,
+  metric: 38,
+  compareAll: 129,
+  sensitivity: 130,
+  nsga: 181,
+  surrogate: 70,
+};
+
+export async function runJob(job: Job, input: JobInput, progress: Progress): Promise<JobOutput> {
+  const ctx = createCtx({ ...input.S, ov: { ...input.S.ov } }, input.seed != null ? mulberry32(input.seed) : Math.random);
+  ctx.osm = { boxes: input.osm.boxes.map((b) => [...b] as Box6), src: input.osm.src };
+  ctx.xt = input.xt;
+  computeDesign(ctx);
+  const expected =
+    job.kind === 'pareto' ? job.n : job.kind === 'bo' ? 9 + job.nIt : job.kind === 'knn' ? job.k * 17 : EXPECTED[job.kind] || 0;
+  let calls = 0;
+  if (expected) ctx.onCalc = () => progress(Math.min(0.99, ++calls / expected));
+  const o = { onProgress: (m: string, f: number) => progress(f, m) };
+  const done = (extra: Partial<JobOutput> = {}): JobOutput => ({
+    S: { ...ctx.S, epw: null, img: null, imgPend: null },
+    result: ctx.B && ctx.M ? { B: packBuild(ctx.B), M: packMetrics(ctx.M), SUN: ctx.SUN } : undefined,
+    ...extra,
+  });
+  switch (job.kind) {
+    case 'compute':
+      return done();
+    case 'rank':
+      return { rank: rankCities(ctx) };
+    case 'optimize':
+      return done({ message: runOptimize(ctx, { useBo: job.useBo }) });
+    case 'kinetic':
+      return done({ message: runOptimizeKinetic(ctx, { useBo: job.useBo }) });
+    case 'compareTypes':
+      return done({ message: compareTypes(ctx, { useBo: job.useBo }) });
+    case 'massShuffle':
+      return done({ message: shuffleMassing(ctx) });
+    case 'seedShuffle':
+      return done({ message: shuffleSeed(ctx) });
+    case 'metric':
+      return done({ message: optimizeMetric(ctx, job.key) });
+    case 'compareAll':
+      return { compareAll: await compareAll(ctx, o) };
+    case 'pareto':
+      return { pareto: await paretoSample(ctx, job.n, o) };
+    case 'sensitivity':
+      return { sensitivity: await sensitivityRun(ctx, o) };
+    case 'bo':
+      return { bo: await boRun(ctx, job.nIt, o) };
+    case 'nsga':
+      return { nsga: await nsgaRun(ctx, o) };
+    case 'knn':
+      return { knn: await knnRun(ctx, job.k, o) };
+    case 'surrogate':
+      return { surrogate: await surTrain(ctx, job.doe, o) };
+    case 'matchImage': {
+      if (!ctx.S.img) return { message: 'Load an image first.' };
+      analyzeImage(ctx.S);
+      progress(0.2, 'Matching motif and material to the image…');
+      const msg = matchImage(ctx, job.useBo) || 'Image analysed.';
+      const img = ctx.S.img;
+      computeDesign(ctx);
+      return { ...done({ message: msg }), img };
+    }
+    case 'outliers':
+      if (!ctx.S.epw) return { message: 'Load a .epw weather file first.' };
+      return { outliers: epwOutliers(ctx.S.epw, ctx.rng) };
+  }
+}

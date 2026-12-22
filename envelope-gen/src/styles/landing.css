@@ -1,0 +1,162 @@
+/* Landing keeps the legacy light palette (#fcfcfb / #14181c / #2438d6) per the decision. */
+.landing {
+  min-height: 100vh;
+  background: var(--lg-bg);
+  color: var(--lg-ink);
+  color-scheme: light;
+  display: flex;
+  justify-content: center;
+  padding: 48px 16px;
+}
+.lg-wrap {
+  width: 100%;
+  max-width: 880px;
+  display: grid;
+  gap: 24px;
+  align-content: start;
+}
+.lg-head h1 {
+  font: 600 40px/44px var(--font-display);
+  letter-spacing: -0.02em;
+}
+.lg-head span {
+  color: var(--lg-mut);
+  font-size: 15px;
+}
+.lg-intro {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 260px;
+  gap: 24px;
+  align-items: center;
+}
+@media (max-width: 720px) {
+  .lg-intro {
+    grid-template-columns: 1fr;
+  }
+}
+.lg-frame {
+  position: relative;
+  height: 180px;
+  border: 1px solid var(--lg-line);
+  border-radius: 24px;
+  background: #fff;
+  overflow: hidden;
+}
+.lg-slide {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 8px;
+  opacity: 0;
+  color: var(--lg-accent);
+  @media (prefers-reduced-motion: no-preference) {
+    transition: opacity 0.4s;
+  }
+}
+.lg-slide.on {
+  opacity: 1;
+}
+.lg-slide b {
+  font: 600 20px/26px var(--font-display);
+  color: var(--lg-ink);
+}
+.lg-slide span {
+  color: var(--lg-mut);
+  font-size: 14px;
+}
+.lg-dots {
+  position: absolute;
+  left: 16px;
+  bottom: 14px;
+  display: flex;
+  gap: 6px;
+}
+.lg-dots button {
+  width: 24px;
+  height: 24px;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+}
+.lg-dots button::before {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--lg-line);
+}
+.lg-dots button[aria-pressed='true']::before {
+  background: var(--lg-accent);
+}
+.lg-play {
+  position: absolute;
+  right: 12px;
+  bottom: 10px;
+  width: 32px;
+  height: 32px;
+  border-radius: 999px;
+  border: 1px solid var(--lg-line);
+  background: #fff;
+  color: var(--lg-ink);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+.lg-intro-txt b {
+  font: 600 16px/22px var(--font-display);
+}
+.lg-intro-txt p {
+  color: var(--lg-mut);
+  margin: 4px 0 0;
+  font-size: 14px;
+}
+.lg-h {
+  font: 600 20px/26px var(--font-display);
+}
+.lg-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 12px;
+}
+.lg-card {
+  display: grid;
+  gap: 4px;
+  text-align: left;
+  padding: 16px;
+  border-radius: 16px;
+  border: 1px solid var(--lg-line);
+  background: #fff;
+  color: var(--lg-ink);
+  cursor: pointer;
+  min-height: 112px;
+}
+.lg-card:hover:not(:disabled) {
+  border-color: var(--lg-accent);
+}
+.lg-card:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.lg-card b {
+  font: 600 16px/22px var(--font-display);
+}
+.lg-card small {
+  color: var(--lg-mut);
+  font-size: 13px;
+}
+.lg-ic {
+  color: var(--lg-accent);
+}
+.lg-foot {
+  color: var(--lg-mut);
+  font-size: 13px;
+}
+.landing :focus-visible {
+  outline: 2px solid var(--lg-accent);
+  outline-offset: 2px;
+}

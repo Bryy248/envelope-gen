@@ -1,0 +1,41 @@
+/* Design tokens. Colours come from the legacy HTML dark theme (design spec § Token warna). */
+:root {
+  --bg-page: #0f1a2e;
+  --bg-card: #172238;
+  --bg-raised: #2b3550;
+  --line: rgba(160, 185, 240, 0.18);
+  --text: #e8eefc;
+  --text-muted: #9aa9c7;
+  --blue: #7fa8ff;
+  --green: #6fd6a8;
+  --amber: #f2c14e;
+  --red: #e0452f;
+
+  --radius-card: 24px;
+  --radius-inner: 16px;
+  --radius-pill: 999px;
+  --radius-small: 8px;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-7: 32px;
+  --space-8: 48px;
+  --gap-grid: 16px;
+  --pad-card: 24px;
+
+  --font-display: 'Instrument Sans', system-ui, sans-serif;
+  --font-ui: 'Inter', system-ui, sans-serif;
+
+  /* Landing keeps the legacy light palette (decision: light landing). */
+  --lg-bg: #fcfcfb;
+  --lg-ink: #14181c;
+  --lg-mut: #5d656d;
+  --lg-line: #e2e4e3;
+  --lg-accent: #2438d6;
+
+  color-scheme: dark;
+}

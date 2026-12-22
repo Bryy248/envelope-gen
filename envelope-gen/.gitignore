@@ -1,0 +1,41 @@
+# Dependencies (Vercel runs `npm install` from package-lock.json)
+node_modules/
+
+# Build output (Vercel builds `dist/` itself with `npm run build`)
+dist/
+dist-ssr/
+*.tsbuildinfo
+.vite/
+node_modules/.vite/
+node_modules/.tmp/
+
+# Vercel CLI link + local env
+.vercel/
+.env
+.env.*
+!.env.example
+
+# Test output
+test-results/
+playwright-report/
+blob-report/
+playwright/.cache/
+coverage/
+
+# Golden data: keep the gzipped files (needed by the tests), ignore uncompressed copies
+tests/golden/data/*.json
+
+# Logs
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+*.log
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json
+*.swp
