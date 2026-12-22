@@ -516,7 +516,8 @@ export function markTourSeen(): void {
 
 export async function compareAllTypes(): Promise<void> {
   const out = await runJob('Comparing all facade types', { kind: 'compareAll' }, { apply: false });
-  if (out?.compareAll) useMl.getState().set({ compareAll: out.compareAll });
+  if (out?.compareAll)
+    useMl.getState().set({ compareAll: out.compareAll.map((r) => ({ ...r, m: unpackMetrics(r.m as unknown as PackedMetrics) })) });
 }
 
 // ------------------------------------------------------------------ glance fixes (legacy v5 `shade`, `FIX`)

@@ -119,3 +119,14 @@ test('hourly model runs in the worker', async ({ page }) => {
   await page.getByText('Hourly thermal + daylight simulation').click();
   await expect(page.locator('.rail-right')).toContainText('hourly simulation', { timeout: 30_000 });
 });
+
+test('compare all 8 facade types runs in the worker and can be applied', async ({ page }) => {
+  await enter(page);
+  await page.getByRole('button', { name: 'Compare', exact: true }).click();
+  await page.getByRole('button', { name: 'Run comparison' }).click();
+  await expect(page.locator('.jobbar')).toBeHidden({ timeout: 90_000 });
+  await expect(page.getByText(/failed/)).toHaveCount(0);
+  const rows = page.locator('table tbody tr');
+  await expect(rows).toHaveCount(8);
+  await rows.first().getByRole('button', { name: 'Use' }).click();
+});

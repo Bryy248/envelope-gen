@@ -122,7 +122,8 @@ export async function runJob(job: Job, input: JobInput, progress: Progress): Pro
     case 'metric':
       return done({ message: optimizeMetric(ctx, job.key) });
     case 'compareAll':
-      return { compareAll: await compareAll(ctx, o) };
+      // Metrics carry a closure (df); pack them so they survive structured clone.
+      return { compareAll: (await compareAll(ctx, o)).map((r) => ({ ...r, m: packMetrics(r.m) as unknown as CompareAllRow['m'] })) };
     case 'pareto':
       return { pareto: await paretoSample(ctx, job.n, o) };
     case 'sensitivity':
