@@ -1,5 +1,6 @@
 // The composed physics model, in the same order the legacy extensions wrapped `calc`:
 //   base → (glazing, daylight grid, typology) [v2] → (360°, structure, economics) [v3] → (DGP, comfort, UHI, wind) [v4].
+import { dgpWienold } from './wienold';
 import type { Ctx } from '../context';
 import { sfFor } from '../climate/irradiance';
 import { accCapex, hasComponents } from '../components';
@@ -62,6 +63,7 @@ export function calc(ctx: Ctx, Bq: Build, sf0: number, lat: number, blkG?: Block
   const r = calcV3(ctx, Bq, sf0, lat, blkG);
   try {
     r.dgp = dgp2(S, r, Bq);
+    if (S.dgpMode === 'wienold') r.dgp = dgpWienold(ctx, r, Bq);
     r.comfort = comfortOf(S, r, false);
     r.comfortBare = comfortOf(S, r, true);
     r.uhi = uhiOf(S, r, Bq);

@@ -115,6 +115,12 @@ export interface PendingImage {
 export interface DesignParams {
   /** v2 composite facade: accessories and facade-type zones (absent = legacy single-type design) */
   components?: FacadeComponent[];
+  /** v3 rectangular panel module from market sizes, metres (absent = the legacy square module `mod`) */
+  panel?: { w: number; h: number; label?: string };
+  /** v3 optional glare model (absent = the ported default DGP) */
+  dgpMode?: 'wienold';
+  /** v3 per-floor hourly model (needs `hourly`; absent = the lumped single zone) */
+  perFloor?: boolean;
   // Site
   lat: number;
   lon: number;
@@ -468,6 +474,8 @@ export interface Metrics {
   eui0: number;
   embC: number;
   hourly: boolean;
+  /** v3 per-floor hourly detail */
+  perFloor?: import('./physics/hourlyFloors').FloorResult[];
   massWindMit: number;
   massSelfShade: number;
   kin: { theta: number; T: number } | null;

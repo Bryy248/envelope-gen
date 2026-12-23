@@ -36,6 +36,8 @@ export interface FacadeComponent {
   assumedDepth: boolean;
   source: 'image' | 'user';
   hidden?: boolean;
+  /** v3: changed by the user or the optimiser after being read from a photo */
+  edited?: boolean;
 }
 
 /** Default projection by element when a photo cannot tell (decision Dec 23, 2026). */

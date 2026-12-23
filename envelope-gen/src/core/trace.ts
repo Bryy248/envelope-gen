@@ -1,6 +1,7 @@
 // v2 Ground truth (spec v2 §5): the existing physics, opened up. Every step of the instant model is re-derived with the
 // same expressions in the same order as calcBase / hourlyRun, the calc() stages are replayed, and the result is checked
 // against the real model. Nothing here feeds back into the model; it only explains it.
+import { dgpWienold } from './physics/wienold';
 import { clamp, R } from '../lib/math';
 import { accBlock, accCapex, hasComponents } from './components';
 import { createCtx, type Ctx } from './context';
@@ -708,6 +709,7 @@ export function groundTruth(ctx: Ctx, hour: number | null = null): GroundTruth {
   });
   step('Glare, comfort, heat island and wind field', 'dgp2 + comfortOf + uhiOf + windField', () => {
     r.dgp = dgp2(S, r, Bq);
+    if (S.dgpMode === 'wienold') r.dgp = dgpWienold(c, r, Bq);
     r.comfort = comfortOf(S, r, false);
     r.comfortBare = comfortOf(S, r, true);
     r.uhi = uhiOf(S, r, Bq);

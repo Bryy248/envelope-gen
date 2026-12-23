@@ -4,6 +4,7 @@ import { clamp } from '../../lib/math';
 import { T } from '../../render/theme';
 import { engine } from '../../state/engine';
 import { useDesign, useResult } from '../../state/stores';
+import { ImageViewer, type ViewerTile } from './ImageViewer';
 
 type RGB = [number, number, number];
 
@@ -30,10 +31,14 @@ export function SegPreview() {
   const rev = useResult((s) => s.rev);
   const ref = useRef<HTMLCanvasElement>(null);
   const [caption, setCaption] = useState('');
+  const [open, setOpen] = useState<number | null>(null);
+  // tiles drawn into the strip and where they sit, so a click can open the right one large
+  const tiles = useRef<(ViewerTile & { x: number; y: number; w: number; h: number })[]>([]);
   useEffect(() => {
     const cv = ref.current;
     if (!cv) return;
     const g = cv.getContext('2d')!;
+    tiles.current = [];
     const place = (cols: number, tw: number, th: number, idx: number, title: string, off: HTMLCanvasElement) => {
       const col = idx % cols,
         row = Math.floor(idx / cols),
@@ -41,6 +46,7 @@ export function SegPreview() {
         y = row * (th + 26);
       g.imageSmoothingEnabled = true;
       g.drawImage(off, x, y, tw, th);
+      tiles.current.push({ title, canvas: off, crisp: !title.startsWith('1 ·'), x, y, w: tw, h: th });
       g.strokeStyle = T.line;
       g.strokeRect(x, y, tw, th);
       g.fillStyle = T.ink;
@@ -69,7 +75,7 @@ export function SegPreview() {
         tw,
         th,
         0,
-        `1 · Original (stretched to ${S.w}×${S.h} m)`,
+        '1 · Original',
         tileCanvas(W, Hh, (i) => [P.rgb[i * 4], P.rgb[i * 4 + 1], P.rgb[i * 4 + 2]]),
       );
       place(
@@ -77,7 +83,7 @@ export function SegPreview() {
         tw,
         th,
         1,
-        `2 · Segmented, k=${k}`,
+        `2 · ${k} zones`,
         tileCanvas(W, Hh, (i) => pal[cl(i)]),
       );
       place(
@@ -85,7 +91,7 @@ export function SegPreview() {
         tw,
         th,
         2,
-        '3 · Opening density applied',
+        '3 · Opening density',
         tileCanvas(W, Hh, (i) => {
           const r = S.imginv ? 1 - K[i] : K[i],
             o = clamp((0.2 + 1.6 * r) / 1.8, 0, 1) * 255;
@@ -97,18 +103,18 @@ export function SegPreview() {
         const rk = c / (k - 1 || 1),
           r = S.imginv ? 1 - rk : rk,
           mult = 0.2 + 1.6 * r;
-        mapping.push(`cluster ${c + 1}: ×${mult.toFixed(2)}`);
+        mapping.push(`zone ${c + 1} ×${mult.toFixed(2)}`);
         place(
           cols,
           tw,
           th,
           4 + c,
-          `Layer ${c + 1} · ×${mult.toFixed(2)}`,
+          `Zone ${c + 1} · ×${mult.toFixed(2)}`,
           tileCanvas(W, Hh, (i) => (cl(i) === c ? pal[c] : [235, 235, 235])),
         );
       }
       setCaption(
-        `Preview: ${k} layers, image stretched to the facade (${S.w}×${S.h} m). Multipliers scale the base open ratio (${S.open}%) per layer: ${mapping.join(' · ')}. If a layer looks wrong, change the cluster count or Invert before generating.`,
+        `Preview: the image is stretched to the facade (${S.w}×${S.h} m) and split into ${k} zones, darkest first. Each zone scales the base open area (${S.open}%): ${mapping.join(' · ')}. If a zone looks wrong, change the number of zones or tick Invert before generating.`,
       );
     } else if (S.img && S.img.desc && engine.B && S.img.mask) {
       const I = S.img,
@@ -158,11 +164,32 @@ export function SegPreview() {
     <div>
       <canvas
         ref={ref}
+        className="seg-strip"
         style={{ width: '100%', borderRadius: 12 }}
-        role="img"
-        aria-label="Image segmentation preview"
+        role="button"
+        tabIndex={0}
+        aria-label="Image segmentation preview. Press Enter to open it large."
+        title="Click an image to see it large"
+        onClick={(e) => {
+          const cv = ref.current!,
+            r = cv.getBoundingClientRect(),
+            x = ((e.clientX - r.left) / r.width) * cv.width,
+            y = ((e.clientY - r.top) / r.height) * cv.height,
+            hit = tiles.current.findIndex((t) => x >= t.x && x <= t.x + t.w && y >= t.y && y <= t.y + t.h + 20);
+          setOpen(hit >= 0 ? hit : 0);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            setOpen(0);
+          }
+        }}
       />
       {caption && <p className="note">{caption}</p>}
+      <p className="note" style={{ marginTop: 4 }}>
+        Click any image to see it large.
+      </p>
+      <ImageViewer tiles={tiles.current} index={open} base={S.imgPend ? 0 : undefined} onClose={() => setOpen(null)} />
     </div>
   );
 }

@@ -265,9 +265,19 @@ export function layerVal(ctx: Ctx, k: LayerKey, c: Cell): number {
   return k in x ? x[k] : (x[k] = LAYERS[k].raw(ctx, c));
 }
 
+/** v3 Wienold mode: glare coloured by DGP category (imperceptible, perceptible, disturbing, intolerable). */
+export const GLARE_CATS: readonly [label: string, upTo: number, color: string][] = [
+  ['imperceptible', 35, '#2f9e6e'],
+  ['perceptible', 40, '#d9a400'],
+  ['disturbing', 45, '#e0661b'],
+  ['intolerable', 101, '#c53030'],
+];
+export const glareCatColor = (dgp: number): string => GLARE_CATS.find((g) => dgp < g[1])![2];
+
 export function layerColor(ctx: Ctx, k: LayerKey, c: Cell): string {
   const l = LAYERS[k];
   if (c.out) return l.pal(0);
+  if (k === 'glare' && ctx.S.dgpMode === 'wienold') return glareCatColor(layerVal(ctx, k, c));
   return l.pal(l.norm(layerVal(ctx, k, c)));
 }
 

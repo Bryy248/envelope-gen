@@ -2,6 +2,8 @@
 import { createCtx, type Box6, type LayerTargets } from '../core/context';
 import { computeDesign } from '../core/evaluate';
 import { fixMetric, type FixMetric, type FixResult } from '../core/fixMetric';
+import { buildCatalog, type CatalogEntry } from '../core/catalog';
+import { optimizeComponents, type CompGoal, type CompLimits, type CompOptResult } from '../core/componentOpt';
 import { analyzePrecedent, type PixelLabel, type PrecedentResult } from '../core/image/precedent';
 import { analyzeImage, matchImage } from '../core/image/match';
 import { boRun, sensitivityRun, type BoState, type Doe, type Sensitivity } from '../core/ml/doe';
@@ -44,7 +46,9 @@ export type Job =
   | { kind: 'matchImage'; useBo: boolean }
   | { kind: 'outliers' }
   | { kind: 'fix'; key: FixMetric; target: number; maxRounds: number; protect: boolean }
-  | { kind: 'precedent'; labels: Record<number, PixelLabel>; floorH: number };
+  | { kind: 'precedent'; labels: Record<number, PixelLabel>; floorH: number }
+  | { kind: 'optComponents'; goal: CompGoal; limits: CompLimits; maxRounds: number; protect: boolean }
+  | { kind: 'catalog' };
 
 export interface JobInput {
   S: DesignParams;
@@ -75,6 +79,8 @@ export interface JobOutput {
   outliers?: OutlierResult;
   fix?: FixResult;
   precedent?: PrecedentResult;
+  compOpt?: CompOptResult;
+  catalog?: CatalogEntry[];
 }
 
 /** `data` carries live points for jobs that chart their progress (fix). */
@@ -196,6 +202,29 @@ export async function runJob(job: Job, input: JobInput, progress: Progress): Pro
         message: `Rebuilt from the photo: ${kept}. Front-view match: openings ${(r.iou * 100).toFixed(0)} %, colour ΔE ${r.dE.toFixed(1)}.`,
       });
     }
+    case 'optComponents': {
+      const max = job.maxRounds * 24;
+      const r = optimizeComponents(ctx, {
+        goal: job.goal,
+        limits: job.limits,
+        maxRounds: job.maxRounds,
+        protect: job.protect,
+        onEval: (p) => progress(Math.min(0.99, (p.i + 1) / max), 'Round ' + p.round, p),
+      });
+      ctx.S.components = r.components;
+      computeDesign(ctx);
+      return done({
+        compOpt: r,
+        message:
+          r.status === 'improved'
+            ? 'Facade components optimised.'
+            : 'The components are already near their best for this goal.',
+      });
+    }
+    case 'catalog':
+      return {
+        catalog: await buildCatalog(ctx, { onProgress: (m, f) => progress(Math.min(0.99, f), 'Best design for ' + m) }),
+      };
     case 'outliers':
       if (!ctx.S.epw) return { message: 'Load a .epw weather file first.' };
       return { outliers: epwOutliers(ctx.S.epw, ctx.rng) };

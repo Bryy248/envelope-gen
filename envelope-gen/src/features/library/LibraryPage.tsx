@@ -10,6 +10,7 @@ import {
   toggleCompare,
 } from '../../state/actions';
 import { useLibrary } from '../../state/stores';
+import { Catalog } from './Catalog';
 
 export default function LibraryPage() {
   const vs = useLibrary((s) => s.variants);
@@ -21,6 +22,10 @@ export default function LibraryPage() {
         Variants are kept in this browser (IndexedDB), without images or weather files. Export the library as JSON to
         move it to another device.
       </p>
+      <div style={{ marginBottom: 16 }}>
+        <Catalog />
+      </div>
+      <h2 className="subhead">My variants</h2>
       <div className="row" style={{ marginBottom: 16 }}>
         <button type="button" className="btn primary" onClick={() => void saveVariant()}>
           <Plus size={18} strokeWidth={1.5} /> Save current design

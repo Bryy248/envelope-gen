@@ -690,5 +690,5 @@ export function matchImage(ctx: Ctx, useBo: boolean): string | null {
     .map((x) => MOTIFS[x.m][0])
     .join(
       ', ',
-    )} (circle, hexagon, leaf and Voronoi look alike at low resolution).${d.continuous ? ' The openings in this image merge into one large region, so shape matching is weak; check the layers and Invert.' : ''} Limits: a single 2D photo gives no depth, fold or thickness, and perspective or shadows can shift the clusters.`;
+    )} (circle, hexagon, leaf and Voronoi look alike at low resolution).${d.continuous ? ' The openings in this image merge into one large region, so shape matching is weak; check the zones and Invert.' : ''} Limits: a single 2D photo gives no depth, fold or thickness, and perspective or shadows can shift the clusters.`;
 }

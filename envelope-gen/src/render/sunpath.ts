@@ -1,9 +1,9 @@
 // Sun path per hour (design spec: hour × month grid instead of the legacy polar dot plot). Values are the
 // irradiance reaching the facade plane: clear-sky sun-path model, or the loaded EPW averaged per month/hour.
+import { ALL_CITIES } from '../core/data/cities';
 import { R } from '../lib/math';
 import { sunPos } from '../core/climate/sun';
 import type { DesignParams } from '../core/types';
-import { CITIES } from '../core/data/tables';
 import { prepCanvas, T } from './theme';
 
 export const SUN_HOURS = [6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18];
@@ -71,7 +71,7 @@ export function drawMap(cv: HTMLCanvasElement, S: DesignParams, width: number): 
     g.stroke();
   }
   g.fillStyle = T.mut;
-  CITIES.forEach((d) => g.fillRect(((d[2] + 180) / 360) * W - 1.5, ((90 - d[1]) / 180) * H - 1.5, 3, 3));
+  ALL_CITIES.forEach((d) => g.fillRect(((d[2] + 180) / 360) * W - 1.5, ((90 - d[1]) / 180) * H - 1.5, 3, 3));
   g.fillStyle = T.red;
   g.beginPath();
   g.arc(((S.lon + 180) / 360) * W, ((90 - S.lat) / 180) * H, 5, 0, 7);

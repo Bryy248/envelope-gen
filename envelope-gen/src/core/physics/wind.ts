@@ -101,12 +101,27 @@ export function windVal(ctx: Ctx, c: Cell): number {
     M = ctx.M,
     B = ctx.B;
   try {
+    if (ctx.cpCfd) return clamp((cpAt(ctx.cpCfd, c.x / S.w, clamp((S.h - c.y) / S.h, 0, 1)) + 0.9) / 2, 0, 1);
     if (!M || M.Cp == null || !B) return windValBase(ctx, c);
     const f = windField(ctx, M.Cp, B.oavg != null ? B.oavg : 0.4);
     return clamp((wsample(f, c.x / S.w, clamp((S.h - c.y) / S.h, 0, 1)) + 0.9) / 2, 0, 1);
   } catch {
     return windValBase(ctx, c);
   }
+}
+
+/** Bilinear sample of a CFD facade Cp map at (u along the facade, v up), both 0…1. */
+export function cpAt(m: import('../cfd/sim').FacadeCp, u: number, v: number): number {
+  const x = clamp(u * m.nx - 0.5, 0, m.nx - 1),
+    z = clamp(v * m.nz - 0.5, 0, m.nz - 1),
+    i = Math.floor(x),
+    k = Math.floor(z),
+    i1 = Math.min(m.nx - 1, i + 1),
+    k1 = Math.min(m.nz - 1, k + 1),
+    fx = x - i,
+    fz = z - k,
+    at = (a: number, b: number) => m.cp[b * m.nx + a];
+  return (at(i, k) * (1 - fx) + at(i1, k) * fx) * (1 - fz) + (at(i, k1) * (1 - fx) + at(i1, k1) * fx) * fz;
 }
 
 /** Rainwater accumulation per cell (base → green retention → wind-driven rain). Legacy composed `computeRunoff`. */

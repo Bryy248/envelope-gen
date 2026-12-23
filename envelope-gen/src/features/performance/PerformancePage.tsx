@@ -1,10 +1,13 @@
 import { Compass } from 'lucide-react';
+import { ALL_CITIES } from '../../core/data/cities';
 import { useMemo, useState, type ReactNode } from 'react';
 import { Card, DeltaChip, KpiCard, PillTabs, Status, Tabs, type Level } from '../../components/ui';
 import { GroundTruthPanel } from './GroundTruthPanel';
 import { ReportCard } from '../report/ReportCard';
+import { ComplianceCard, ModelNotesCard, Uncertainty } from './ModelQuality';
+import { PerFloorCard } from './PerFloorCard';
 import { OttvTrend } from '../design/OttvTrend';
-import { CITIES, MATERIALS, ORIENTATIONS } from '../../core/data/tables';
+import { MATERIALS, ORIENTATIONS } from '../../core/data/tables';
 import { nearest } from '../../core/climate/irradiance';
 import { glazingOf } from '../../core/physics/building';
 import { TUNE_LABEL, type ParetoMode, type TuneMetric } from '../../core/optimize';
@@ -94,7 +97,7 @@ export default function PerformancePage() {
   const [tuneNote, setTuneNote] = useState(
     'Click a red or amber metric to search until it passes; click a green one to fine-tune it once. Facade type, motif, material and massing stay the same.',
   );
-  const n = CITIES[nearest(S).i];
+  const n = ALL_CITIES[nearest(S).i];
   // CFD preview results replace the quick wind and heat figures once a run has settled for this exact design
   const rev = useResult((s) => s.rev);
   const cfdKpi = useCfd((s) => s.kpi),
@@ -177,6 +180,7 @@ export default function PerformancePage() {
                       <Status level={lv(ov)} text={VERDICT[lv(ov)]} />
                       vs bare glazing {M.base.toFixed(1)}
                       {baseline && dl(M.ottv, baseline.ottv, true)}
+                      <Uncertainty m="ottv" />
                     </span>
                   }
                 />
@@ -191,7 +195,12 @@ export default function PerformancePage() {
                   value={M.sDA.toFixed(0)}
                   unit="%"
                   chip={dl(M.sDA, prev?.sDA, false, 0, '%')}
-                  caption={`Target ≥ 55 % of floor depth (IES LM-83). ASE ${M.ASE.toFixed(0)} %, target ≤ 10 %.`}
+                  caption={
+                    <>
+                      Target ≥ 55 % of floor depth (IES LM-83). ASE {M.ASE.toFixed(0)} %, target ≤ 10 %.{' '}
+                      <Uncertainty m="sDA" />
+                    </>
+                  }
                 />
                 <KpiCard
                   label="Material + install cost"
@@ -534,6 +543,15 @@ export default function PerformancePage() {
                 <Card title="Panel schedule" small>
                   <PanelSchedule />
                 </Card>
+              </div>
+              {M.perFloor && (
+                <div style={{ marginTop: 16 }}>
+                  <PerFloorCard floors={M.perFloor} />
+                </div>
+              )}
+              <div className="cols-2" style={{ marginTop: 16 }}>
+                <ModelNotesCard />
+                <ComplianceCard />
               </div>
             </>
           ),

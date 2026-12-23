@@ -141,4 +141,4 @@ export const FACTORS = [
   d('kPV', 'PV yield ×', 0.5, 1.5, 0.05, ''),
   d('kMass', 'Structure mass ×', 0.5, 1.5, 0.05, ''),
 ];
-export const SEGK = d('segk', 'Segmentation clusters (k-means, k)', 2, 6, 1, '');
+export const SEGK = d('segk', 'Image zones (light to dark)', 2, 6, 1, '');

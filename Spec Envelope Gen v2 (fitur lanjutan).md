@@ -2,6 +2,8 @@
 
 Dec 23, 2026 · @Brian Chang
 
+> **Catatan (Dec 23, 2026):** semua fase v2 selesai. Perubahan berikutnya (peningkatan fasad eksisting, katalog, savings, export, dan prompt terpilih dari dokumen 12 prompt) diatur di `Spec Envelope Gen v3 (peningkatan fasad eksisting & deliverable klien).md`.
+
 ## Ringkasan
 
 Spec ini mengatur perubahan setelah porting React + TypeScript selesai. Spec porting (`Spec porting Envelope Gen ke React TypeScript.md`) tetap menjadi acuan v1: paritas penuh dengan HTML lama, dijaga golden test. Semua yang ada di sini adalah **v2** dan sengaja boleh keluar dari perilaku HTML lama.

@@ -1,9 +1,10 @@
 // Report content: everything a client needs to check the result — the design, verdicts against targets, every metric
 // with its unit and basis, the site CFD preview, and (optionally) the Ground truth breakdown with its model checks.
+import { ALL_CITIES } from '../../core/data/cities';
 import { zoneTypeName } from '../../core/components';
 import { nearest } from '../../core/climate/irradiance';
 import { utciBand } from '../../core/cfd/utci';
-import { CITIES, FACADE_TYPE_NAMES, MATERIALS, MOTIFS, ORIENTATIONS } from '../../core/data/tables';
+import { FACADE_TYPE_NAMES, MATERIALS, MOTIFS, ORIENTATIONS } from '../../core/data/tables';
 import { glazingOf } from '../../core/physics/building';
 import { ASSUMPTIONS } from '../../core/physics/ottv';
 import { GROUPS, groundTruth } from '../../core/trace';
@@ -14,10 +15,22 @@ import { Viewport3D, webglAvailable } from '../../render/viewport3d';
 import { validKpi } from '../../state/cfd';
 import { engine } from '../../state/engine';
 import { useResult, useUi } from '../../state/stores';
+import { siteName } from '../../state/site';
+import { savingsInputs } from '../../state/savings';
+import { savingsOf } from './savings';
+import { complianceReport, type BuildingCode } from '../../core/quality/compliance';
+import { conditionOf, MODEL_NOTES, uncertaintyOf, VALIDATION } from '../../core/quality/validation';
+import { PANEL_SIZES } from '../../core/catalog';
+import { thumbUrl as thumbUrlFor } from '../../render/thumb';
+import { KIND_LABEL, type FacadeComponent } from '../../core/components';
 import { C, LEVEL_TEXT, type Block, type Cell, type Level } from './layout';
 
 export interface ReportOptions {
   groundTruth: boolean;
+  /** add the savings comparison and the facade components (full report) */
+  full?: boolean;
+  /** only the savings comparison (Savings page export) */
+  savingsOnly?: boolean;
 }
 
 const f = (v: number | undefined, d = 1) =>
@@ -186,10 +199,11 @@ export async function buildReport(o: ReportOptions): Promise<{ blocks: Block[]; 
     ui = useUi.getState(),
     hist = useResult.getState().hist,
     cfd = validKpi(),
-    city = S.epw ? S.epw.name : CITIES[nearest(S).i][0],
+    city = siteName(),
+    station = S.epw ? S.epw.name : ALL_CITIES[nearest(S).i][0],
     g = glazingOf(S),
     now = new Date(),
-    title = 'Facade performance report';
+    title = o.savingsOnly ? 'Energy and cost savings report' : o.full ? 'Facade report' : 'Facade performance report';
   const tariff = ui.currency === 'IDR' ? ui.idrTariff : S.tar;
   // energy at the user's tariff (Rp or US$); capital costs are in the model's US$
   const energy = (kwh: number) =>
@@ -207,13 +221,19 @@ export async function buildReport(o: ReportOptions): Promise<{ blocks: Block[]; 
     sub: `${ftype} facade, ${S.w.toFixed(1)} × ${S.h.toFixed(1)} m, facing ${ORIENTATIONS[S.az] ?? S.az + '°'}, ${city}. Computed with Envelope Gen on ${now.toLocaleString('en-GB', { dateStyle: 'long', timeStyle: 'short' })}.`,
     meta: [
       ['Location', `${city} (${S.lat.toFixed(2)}°, ${S.lon.toFixed(2)}°)`],
-      ['Climate data', S.epw ? `EPW weather file: ${S.epw.name}` : 'Built-in climate for the nearest city'],
+      ['Climate data', S.epw ? `EPW weather file: ${S.epw.name}` : `Built-in climate, nearest station ${station}`],
       ['Facade type', ftype],
       ['Screen', `${MATERIALS[S.mat][0]} · ${MOTIFS[S.motif]?.[0] ?? S.motif} · ${(B.oavg * 100).toFixed(0)} % open`],
       ['Glazing', `${g.n} · WWR ${S.wwr} %`],
       ['Model', M.hourly ? 'Hourly simulation (8,760 h)' : 'Instant OTTV model (SNI 6389)'],
     ],
   });
+
+  if (o.savingsOnly) {
+    blocks.push(...savingsBlocks());
+    blocks.push(...methodBlocks());
+    return { blocks, title };
+  }
 
   // --- verdicts
   const ov = lvl(M.ottv, 35, 45, true),
@@ -485,6 +505,11 @@ export async function buildReport(o: ReportOptions): Promise<{ blocks: Block[]; 
     blocks.push(kv(M.fx.rows.map(([l, v, u]) => [l, `${f(v, Math.abs(v) < 10 ? 2 : 0)} ${u}`])));
   }
 
+  if (o.full) {
+    blocks.push(...componentBlocks());
+    blocks.push(...savingsBlocks());
+  }
+
   // --- ground truth
   if (o.groundTruth) {
     const gt = groundTruth(engine);
@@ -584,9 +609,18 @@ export async function buildReport(o: ReportOptions): Promise<{ blocks: Block[]; 
     }
   }
 
-  // --- method and assumptions
-  blocks.push({ t: 'h1', s: 'Method and assumptions' });
-  blocks.push({
+  blocks.push(...methodBlocks());
+  return { blocks, title };
+}
+
+function methodBlocks(): Block[] {
+  const S = engine.S,
+    M = engine.M as Metrics,
+    ui = useUi.getState(),
+    tariff = ui.currency === 'IDR' ? ui.idrTariff : S.tar,
+    out: Block[] = [];
+  out.push({ t: 'h1', s: 'Method and assumptions' });
+  out.push({
     t: 'table',
     cols: [
       { label: 'Item', w: 30 },
@@ -612,11 +646,264 @@ export async function buildReport(o: ReportOptions): Promise<{ blocks: Block[]; 
       ] as [string, string][]
     ).map(([a, b]) => [{ s: a, weight: 600 }, b] as Cell[]),
   });
-  blocks.push({
+  out.push({
     t: 'p',
     size: 8,
     color: C.mut,
     s: 'These are design-stage estimates from simplified physics. They are suitable for comparing options and demonstrating compliance trends; final compliance should be confirmed with a detailed simulation of the whole building.',
+  });
+  out.push(...validationBlocks());
+  return out;
+}
+
+/** Model notes and validation status (v3 §6.1): honest about what has and has not been checked. */
+function validationBlocks(): Block[] {
+  const S = engine.S,
+    cond = conditionOf(S);
+  return [
+    { t: 'h2', s: 'Model notes and validation' },
+    {
+      t: 'table',
+      size: 8,
+      cols: [
+        { label: 'Topic', w: 22 },
+        { label: 'Assumption', w: 78 },
+      ],
+      rows: MODEL_NOTES.map(([a, b]) => [{ s: a, weight: 600 }, b] as Cell[]),
+    },
+    {
+      t: 'table',
+      size: 8,
+      cols: [
+        { label: 'Metric', w: 14 },
+        { label: 'Reference tool', w: 30 },
+        { label: 'Error range', w: 20 },
+        { label: 'Note', w: 36 },
+      ],
+      rows: VALIDATION.map((v) => {
+        const u = uncertaintyOf(v.metric, S).pct;
+        return [
+          { s: v.label, weight: 600 },
+          v.reference,
+          u == null ? { s: 'not yet validated', level: 'check' } : `± ${u} %`,
+          v.note,
+        ] as Cell[];
+      }),
+    },
+    { t: 'p', size: 8, color: C.mut, s: `Model condition for this design: ${cond.text}` },
+  ];
+}
+
+/** Building code compliance sheet (v3 §6.3). */
+export function buildComplianceReport(code?: BuildingCode): { blocks: Block[]; title: string } {
+  const S = engine.S,
+    M = engine.M as Metrics,
+    rep = complianceReport(S, M, code),
+    title = 'Building code compliance (screening)';
+  return {
+    title,
+    blocks: [
+      {
+        t: 'title',
+        title,
+        sub: `${rep.code} for ${siteName()}, facade facing ${ORIENTATIONS[S.az] ?? S.az + '°'}. ${rep.scope}`,
+        meta: [
+          ['Code', rep.edition],
+          ['Result', rep.pass ? 'PASS for the items assessed' : 'FAIL'],
+          ['Location', `${S.lat.toFixed(2)}°, ${S.lon.toFixed(2)}°`],
+        ],
+      },
+      {
+        t: 'table',
+        cols: [
+          { label: 'Requirement', w: 24 },
+          { label: 'Value', w: 14, align: 'right' },
+          { label: 'Limit', w: 14 },
+          { label: 'Result', w: 14 },
+          { label: 'Note', w: 34 },
+        ],
+        rows: rep.items.map(
+          (i) =>
+            [
+              { s: i.metric, weight: 600 },
+              i.value == null ? '—' : `${f(i.value)} ${i.unit}`,
+              i.limit,
+              i.pass == null
+                ? { s: 'not assessed', level: 'check' }
+                : { s: i.pass ? 'PASS' : 'FAIL', level: i.pass ? 'pass' : 'fail' },
+              i.note,
+            ] as Cell[],
+        ),
+      },
+      {
+        t: 'p',
+        size: 8,
+        color: C.mut,
+        s: 'Screening only: an early-design check from simplified physics, not an official compliance document. Submit the calculation required by the authority (for SNI 6389, the full OTTV/RTTV calculation of all facades and the roof).',
+      },
+      ...validationBlocks(),
+    ],
+  };
+}
+
+function componentBlocks(): Block[] {
+  const S = engine.S,
+    comps = (S.components ?? []).filter((c) => !c.hidden);
+  if (!comps.length) return [];
+  const label = (c: FacadeComponent) =>
+    c.kind === 'screen' ? `Zone: ${zoneTypeName(c.type ?? 'perf', FACADE_TYPE_NAMES)}` : KIND_LABEL[c.kind];
+  const size = (c: FacadeComponent) =>
+    Object.entries(c.params)
+      .filter(([k, v]) => typeof v === 'number' && !['wwr'].includes(k))
+      .map(([k, v]) => `${k} ${f(v as number, 2)}`)
+      .concat(typeof c.params.profile === 'string' ? [`${c.params.profile} profile`] : [])
+      .join(', ');
+  return [
+    { t: 'h1', s: 'Facade components' },
+    {
+      t: 'p',
+      s: 'Elements added to the facade, or read from a photo of the existing facade. Depths that a photo cannot show are marked as assumed.',
+    },
+    {
+      t: 'table',
+      size: 8,
+      cols: [
+        { label: 'Component', w: 22 },
+        { label: 'Where (m from top-left)', w: 22 },
+        { label: 'Sizes', w: 30 },
+        { label: 'Depth', w: 12, align: 'right' },
+        { label: 'Source', w: 14 },
+      ],
+      rows: comps.map((c) => [
+        { s: label(c), weight: 600 },
+        `x ${f(c.region.x0, 1)}–${f(c.region.x1, 1)}, y ${f(c.region.y0, 1)}–${f(c.region.y1, 1)}`,
+        size(c) || '—',
+        c.kind === 'screen' ? '—' : `${f(c.depth, 2)} m${c.assumedDepth ? ' (assumed)' : ''}`,
+        c.source === 'image' ? (c.edited ? 'Photo, enhanced' : 'Photo') : 'Added',
+      ]),
+    },
+  ];
+}
+
+function savingsBlocks(): Block[] {
+  const S = engine.S,
+    M = engine.M as Metrics,
+    o = savingsInputs(),
+    sv = savingsOf(S, M, o),
+    cur = o.currency === 'IDR' ? 'Rp' : 'US$',
+    money = (v: number) => (v < 0 ? '−' : '') + cur + ' ' + Math.round(Math.abs(v)).toLocaleString('en-US');
+  const chart = lineChart(
+    [
+      { name: 'Cumulative savings minus capital cost', v: sv.cumulative, col: C.accent },
+      { name: 'Discounted', v: sv.discounted, col: '#9aa3ad' },
+    ],
+    sv.cumulative.map((_v, i) => String(i)),
+    cur + ', years →',
+    0,
+  );
+  return [
+    { t: 'h1', s: 'Savings: bare glazing vs this facade' },
+    {
+      t: 'p',
+      s: `The facade saves ${money(sv.yearly)} a year at ${cur} ${o.tariff.toLocaleString('en-US')}/kWh${o.escalation ? `, rising ${o.escalation} % a year` : ''}. Against a capital cost of ${money(sv.capex)}${o.currency === 'IDR' ? ` (US$ ${Math.round(M.cost).toLocaleString('en-US')} at Rp ${o.fx.toLocaleString('en-US')}/US$)` : ''}, it pays back ${sv.payback == null ? `beyond the ${o.life}-year horizon` : `in ${f(sv.payback, 1)} years`}; the net present value over ${o.life} years at ${o.disc} % is ${money(sv.npv)}.`,
+    },
+    {
+      t: 'table',
+      cols: [
+        { label: 'Per year', w: 30 },
+        { label: 'Bare glazing', w: 20, align: 'right' },
+        { label: 'With facade', w: 20, align: 'right' },
+        { label: 'Saved', w: 18, align: 'right' },
+        { label: '%', w: 12, align: 'right' },
+      ],
+      rows: sv.rows.map((r) => {
+        const d = r.bare - r.facade,
+          pct = r.bare ? (d / r.bare) * 100 : 0,
+          dig = r.unit.startsWith('k') || r.unit.includes('/yr') ? 0 : 1;
+        return [
+          { s: `${r.label} (${r.unit})`, weight: 600 },
+          f(r.bare, dig),
+          f(r.facade, dig),
+          { s: f(d, dig), level: d > 0 ? 'pass' : d < 0 ? 'fail' : 'info' },
+          `${f(pct, 0)} %`,
+        ];
+      }),
+    },
+    {
+      t: 'image',
+      src: chart,
+      ratio: ratio(chart),
+      caption: 'Cumulative position over the design life (dashed: break-even)',
+    },
+  ];
+}
+
+/** Catalog sheet: per facade type, the best design for each market panel size. */
+export function buildCatalogReport(entries: import('../../core/catalog').CatalogEntry[]): {
+  blocks: Block[];
+  title: string;
+} {
+  const S = engine.S,
+    title = 'Facade catalog';
+  const blocks: Block[] = [
+    {
+      t: 'title',
+      title,
+      sub: `Best design per facade type and market panel size for ${siteName()}, facade facing ${ORIENTATIONS[S.az] ?? S.az + '°'}, ${S.w.toFixed(1)} × ${S.h.toFixed(1)} m. Each entry is the auto-design for the chosen goal with the grid fixed to the stock panel size.`,
+      meta: [
+        ['Location', `${siteName()} (${S.lat.toFixed(2)}°, ${S.lon.toFixed(2)}°)`],
+        ['Entries', String(entries.length)],
+      ],
+    },
+  ];
+  const types = [...new Set(entries.map((e) => e.type))];
+  for (const t of types) {
+    const es = entries.filter((e) => e.type === t);
+    blocks.push({ t: 'h2', s: FACADE_TYPE_NAMES[t] });
+    blocks.push({
+      t: 'images',
+      items: es.slice(0, 6).map((e) => ({
+        src: thumbUrlFor(e.S),
+        ratio: Math.max(0.42, Math.min(1.2, e.S.h / e.S.w)),
+        caption: e.size.label,
+      })),
+    });
+    blocks.push({
+      t: 'table',
+      size: 8,
+      cols: [
+        { label: 'Panel', w: 16 },
+        { label: 'Panels', w: 10, align: 'right' },
+        { label: 'OTTV W/m²', w: 13, align: 'right' },
+        { label: 'sDA %', w: 10, align: 'right' },
+        { label: 'ASE %', w: 10, align: 'right' },
+        { label: 'DGP %', w: 10, align: 'right' },
+        { label: 'Cost US$', w: 14, align: 'right' },
+        { label: 'Targets met', w: 17 },
+      ],
+      rows: es.map((e) => [
+        { s: e.size.label, weight: 600 },
+        String(e.panels.count),
+        f(e.m.ottv),
+        f(e.m.sDA, 0),
+        f(e.m.ASE, 0),
+        f(e.m.dgp, 0),
+        Math.round(e.m.cost).toLocaleString('en-US'),
+        { s: `${e.passes} of 4`, level: e.passes === 4 ? 'pass' : e.passes >= 2 ? 'check' : 'fail' },
+      ]),
+    });
+  }
+  blocks.push({ t: 'h2', s: 'Panel formats' });
+  blocks.push({
+    t: 'table',
+    cols: [
+      { label: 'Panel', w: 18 },
+      { label: 'Where the format comes from', w: 82 },
+    ],
+    rows: PANEL_SIZES.map((p) => [
+      { s: p.label, weight: 600 },
+      p.source + '. Confirm with the supplier before ordering.',
+    ]),
   });
   return { blocks, title };
 }

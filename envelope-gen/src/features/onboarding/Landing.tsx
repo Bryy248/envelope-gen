@@ -16,6 +16,8 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { enterStudio } from '../../state/actions';
 import { startFromPrecedent } from '../../state/precedent';
 import { ThemeToggle } from '../shell/ThemeToggle';
+import { useSite } from '../../state/site';
+import { SiteForm } from './SiteForm';
 import type { StartPath } from '../../state/stores';
 
 const SLIDES: readonly [ReactNode, string, string][] = [
@@ -49,6 +51,7 @@ export function Landing() {
   const [i, setI] = useState(0);
   const [playing, setPlaying] = useState(!reduce);
   const fileRef = useRef<HTMLInputElement>(null);
+  const site = useSite((s) => s.site);
   useEffect(() => {
     if (!playing) return;
     const t = setInterval(() => setI((v) => (v + 1) % SLIDES.length), 2400);
@@ -90,15 +93,24 @@ export function Landing() {
             <p>A 60-second walkthrough of the four steps. No sound.</p>
           </div>
         </section>
-        <h2 className="lg-h">Choose how to start</h2>
+        <SiteForm />
+        <h2 className="lg-h" id="lg-start">
+          2. Choose how to start
+        </h2>
+        {!site && (
+          <p className="lg-note" id="lg-start-note">
+            Confirm the site above first: every start path uses it.
+          </p>
+        )}
         <div className="lg-grid">
           {PATHS.map(([p, icon, t, d]) => (
             <button
               key={p}
               type="button"
               className="lg-card"
+              disabled={!site}
               onClick={() => (p === 'precedent' ? fileRef.current?.click() : enterStudio(p))}
-              aria-describedby={'lgd-' + p}
+              aria-describedby={'lgd-' + p + (site ? '' : ' lg-start-note')}
             >
               <span className="lg-ic">{icon}</span>
               <b>{t}</b>

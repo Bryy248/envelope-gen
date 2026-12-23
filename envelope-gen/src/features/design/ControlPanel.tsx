@@ -14,12 +14,13 @@ import {
   Thermometer,
   Wind,
 } from 'lucide-react';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { IfcImport } from './IfcImport';
+import { ALL_CITIES, CITY_SOURCE, cityIndex } from '../../core/data/cities';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { Check, Group, PillTabs, Select, Slider, Sliders } from '../../components/ui';
 import { nearest } from '../../core/climate/irradiance';
 import { PRESETS } from '../../core/data/defaults';
 import {
-  CITIES,
   FACADE_TYPE_CARDS,
   FACADE_TYPE_DESC,
   GLAZING,
@@ -58,6 +59,7 @@ import { runJob } from '../../state/engine';
 import { useDesign, useMl, useResult, useUi } from '../../state/stores';
 import * as SL from './sliderDefs';
 import { SegPreview } from './SegPreview';
+import { PANEL_SIZES } from '../../core/catalog';
 import { ComponentsGroup } from './ComponentsGroup';
 import { PrecedentReport } from './PrecedentReport';
 import { rebuildFromPhoto } from '../../state/precedent';
@@ -301,14 +303,9 @@ function Location() {
           />
         </div>
       </div>
-      <Select
-        label="Quick pick"
-        value={-1}
-        options={[[-1, 'Choose a city…'] as const, ...CITIES.map((c, i) => [i, c[0]] as const)]}
-        onChange={(i) => i >= 0 && setCity(i)}
-      />
+      <CitySearch />
       <p className="note">
-        Nearest climate station: {CITIES[n.i][0]} ({n.km.toFixed(0)} km) · GHI ≈ {CITIES[n.i][3]} kWh/m²/yr
+        Nearest climate station: {ALL_CITIES[n.i][0]} ({n.km.toFixed(0)} km) · GHI ≈ {ALL_CITIES[n.i][3]} kWh/m²/yr
       </p>
       <div ref={boxRef}>
         <canvas
@@ -326,7 +323,9 @@ function Location() {
           }}
         />
       </div>
-      <p className="note">Click the grid to set latitude and longitude. Dots are the 28 built-in cities.</p>
+      <p className="note">
+        Click the grid to set latitude and longitude. Dots are the {ALL_CITIES.length} built-in climate stations.
+      </p>
       <div className="row">
         <button type="button" className="btn small" onClick={() => fileRef.current?.click()}>
           Load .epw weather
@@ -350,6 +349,20 @@ function Location() {
             ? `${S.epw.name} · ${S.epw.d.length} h · GHI ${S.epw.ghiA.toFixed(0)} kWh/m²/yr · wind from ${S.epw.wdp}° at ${S.epw.wsm.toFixed(1)} m/s · median diffuse ${Math.round(S.epw.E50)} lux (drives the daylight threshold)`
             : 'No weather file: using built-in city climatology.')}
       </p>
+      <details className="notes-details">
+        <summary>Where to get a weather file</summary>
+        <ol className="note" style={{ paddingLeft: '1.2em' }}>
+          <li>
+            Open{' '}
+            <a href="https://climate.onebuilding.org/" target="_blank" rel="noopener noreferrer">
+              climate.onebuilding.org
+            </a>{' '}
+            and pick the region and country (Indonesia is under WMO Region 5, Southwest Pacific).
+          </li>
+          <li>Choose the station nearest the site, preferably a TMYx file, and download the .zip.</li>
+          <li>Unzip it and load the .epw file here with “Load .epw weather”.</li>
+        </ol>
+      </details>
       <Select
         label="Solar factor (SF) source"
         value={S.sfsrc}
@@ -384,6 +397,7 @@ function BaseModel() {
         <button type="button" className="btn small" onClick={() => change({ polyN: null, sel: null })}>
           Rectangle
         </button>
+        <IfcImport />
       </div>
       <span className="group-label">Import .obj (silhouette becomes the facade)</span>
       <div className="two">
@@ -410,7 +424,8 @@ function BaseModel() {
         onChange={(e) => e.target.files?.[0] && void importObj(e.target.files[0], axis)}
       />
       <p className="note">
-        {objNote || 'Convex-hull outline of the projected mesh. For .skp, .ifc or .step, export to .obj first.'}
+        {objNote ||
+          'Convex-hull outline of the projected mesh. .ifc files import directly (concave outlines kept); for .skp or .step, export to .obj first.'}
       </p>
       <span className="group-label">Parametric massing (3D preview and wind/self-shade discounts)</span>
       <Sliders defs={SL.MASSING} />
@@ -686,10 +701,28 @@ function MotifGroup() {
       <Check label="Invert image (dark = open)" checked={S.imginv} onChange={(v) => change({ imginv: v })} />
       <Slider def={SL.SEGK} />
       <p className="note">
-        The photo or sketch is segmented with k-means on pixel brightness, computed in your browser. No external model
-        is used. Each of the k clusters becomes one open-area band, so panel density follows the image zones.
+        The photo or sketch is split into zones from dark to light. Each zone gets its own opening density, so the
+        panels follow the light and dark areas of the image. Everything runs in your browser; nothing is uploaded.
       </p>
       <Sliders defs={SL.MOTIF} />
+      <Select
+        label="Panel size (market formats)"
+        value={S.panel?.label ?? 'free'}
+        options={[
+          ['free', 'Free module (base module size)'] as const,
+          ...PANEL_SIZES.map((p) => [p.label, p.label] as const),
+        ]}
+        onChange={(v) => {
+          const p = PANEL_SIZES.find((x) => x.label === v);
+          change({ panel: p ? { w: p.w, h: p.h, label: p.label } : undefined });
+        }}
+      />
+      {S.panel && (
+        <p className="note">
+          {PANEL_SIZES.find((p) => p.label === S.panel!.label)?.source ?? ''}. Rows and columns follow the panel; the
+          base module size is not used.
+        </p>
+      )}
     </Group>
   );
 }
@@ -781,12 +814,21 @@ function ContextGroup() {
 
 function PerfModelGroup() {
   const hourly = useDesign((s) => s.params.hourly);
+  const perFloor = useDesign((s) => !!s.params.perFloor);
   return (
     <Group title="Detailed performance model" icon={ic(CloudSun)} id="g-perf">
       <Check label="Hourly thermal + daylight simulation" checked={hourly} onChange={(v) => change({ hourly: v })} />
+      <Check
+        label="Per-floor detail (slower)"
+        checked={perFloor && hourly}
+        disabled={!hourly}
+        onChange={(v) => change({ perFloor: v || undefined })}
+      />
       <p className="note">
         Runs an 8,760-hour (or 365-day synthetic) single-zone heat balance and hour-by-hour illuminance in a background
-        worker, using the loaded .epw when available. The instant OTTV model stays the default.
+        worker, using the loaded .epw when available. The instant OTTV model stays the default. Per-floor detail splits
+        it by floor: each floor gets its own width (massing), direction (twist) and screen openness, and the Performance
+        page shows the floors side by side.
       </p>
       <Sliders defs={SL.PERFORMANCE} />
     </Group>
@@ -851,5 +893,52 @@ function WindGroup() {
         <Droplets size={12} aria-hidden /> Wind also drives the rain on the Runoff map.
       </p>
     </Group>
+  );
+}
+
+/** Type-ahead city search over the 98 climate stations (v3 §6.2). */
+function CitySearch() {
+  const id = useId();
+  const [q, setQ] = useState('');
+  const pick = (v: string) => {
+    const i = cityIndex(v);
+    if (i < 0) return false;
+    setCity(i);
+    setQ('');
+    return true;
+  };
+  return (
+    <div className="field">
+      <label htmlFor={id} className="field-label">
+        Find a city
+      </label>
+      <input
+        id={id}
+        className="input"
+        type="search"
+        list={id + '-list'}
+        autoComplete="off"
+        placeholder={`Type to search ${ALL_CITIES.length} cities`}
+        value={q}
+        onChange={(e) => {
+          setQ(e.target.value);
+          // a datalist choice arrives as a full name: apply it at once
+          pick(e.target.value);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            pick(q);
+          }
+        }}
+      />
+      <datalist id={id + '-list'}>
+        {ALL_CITIES.map((c, i) => (
+          <option key={c[0]} value={c[0]}>
+            {`GHI ${c[3]} kWh/m²/yr · ${CITY_SOURCE(i).startsWith('NASA') ? 'NASA POWER' : 'built-in'}`}
+          </option>
+        ))}
+      </datalist>
+    </div>
   );
 }

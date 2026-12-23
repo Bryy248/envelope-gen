@@ -59,6 +59,8 @@ export interface Ctx {
   noScreen?: boolean;
   /** single-entry wind-field cache (legacy `WF`); keyed on rounded values, kept for parity */
   wf: WindFieldCache;
+  /** v3 §6.7: facade Cp from a settled CFD run of this design (used by the 2D wind layer); absent = analytic */
+  cpCfd?: import('./cfd/sim').FacadeCp | null;
   /** typology irradiation cache (legacy `hvC`) */
   hv: Map<string, number>;
   /** analysis layer targets (legacy `XT`, persisted in `envgen_xt`) */

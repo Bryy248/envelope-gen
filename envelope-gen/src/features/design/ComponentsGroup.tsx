@@ -12,9 +12,11 @@ import {
 } from '../../core/components';
 import { FACADE_TYPE_NAMES, FACADE_TYPES, type FacadeType } from '../../core/data/tables';
 import { KIND_COLOR } from '../../core/geometry/components';
-import { change } from '../../state/actions';
+import { beginEdit, change, commitEdit } from '../../state/actions';
+import { CompOptimize, PhotoComparison } from './CompOptimize';
 import { useDesign, useResult } from '../../state/stores';
 
+/** Slider for one component value: live preview while dragging, one undo step per drag (like the design sliders). */
 function Num({
   label,
   value,
@@ -33,21 +35,31 @@ function Num({
   onChange: (v: number) => void;
 }) {
   const id = useId();
+  const v = Math.min(max, Math.max(min, value)),
+    txt = `${+v.toFixed(step < 0.01 ? 3 : 2)}${unit ? ' ' + unit : ''}`;
   return (
-    <div className="comp-num">
-      <label htmlFor={id}>{label}</label>
-      <span>
-        <input
-          id={id}
-          type="number"
-          min={min}
-          max={max}
-          step={step}
-          value={+value.toFixed(3)}
-          onChange={(e) => Number.isFinite(+e.target.value) && onChange(Math.min(max, Math.max(min, +e.target.value)))}
-        />
-        {unit}
-      </span>
+    <div className="field comp-slider">
+      <div className="field-label">
+        <label htmlFor={id}>{label}</label>
+        <output className="val" htmlFor={id} aria-hidden>
+          {txt}
+        </output>
+      </div>
+      <input
+        id={id}
+        type="range"
+        min={min}
+        max={max}
+        step={step}
+        value={v}
+        aria-valuetext={txt}
+        style={{ ['--pct' as string]: ((v - min) / (max - min || 1)) * 100 + '%' }}
+        onPointerDown={beginEdit}
+        onKeyDown={beginEdit}
+        onChange={(e) => onChange(+e.target.value)}
+        onPointerUp={commitEdit}
+        onKeyUp={commitEdit}
+      />
     </div>
   );
 }
@@ -81,8 +93,18 @@ function Item({ c, i }: { c: FacadeComponent; i: number }) {
     list[i] = { ...c, ...p };
     change({ components: list });
   };
-  const reg = (k: keyof FacadeComponent['region'], v: number) => upd({ region: { ...c.region, [k]: v } });
+  // sliders: live update (undo is taken per drag by the slider itself); a value from a photo becomes "edited"
+  const live = (p: Partial<FacadeComponent>) => {
+    const list = [...(useDesign.getState().params.components ?? [])];
+    const cur = list[i] ?? c;
+    list[i] = { ...cur, ...p, edited: cur.source === 'image' ? true : cur.edited };
+    useDesign.getState().set({ components: list }, 'slider', 'components');
+  };
+  const reg = (k: keyof FacadeComponent['region'], v: number) =>
+    live({ region: { ...(useDesign.getState().params.components?.[i] ?? c).region, [k]: v } });
   const prm = (k: string, v: number | string) => upd({ params: { ...c.params, [k]: v } });
+  const prmLive = (k: string, v: number) =>
+    live({ params: { ...(useDesign.getState().params.components?.[i] ?? c).params, [k]: v } });
   return (
     <li className={'comp-item' + (c.hidden ? ' off' : '')}>
       <div className="row" style={{ justifyContent: 'space-between' }}>
@@ -90,7 +112,7 @@ function Item({ c, i }: { c: FacadeComponent; i: number }) {
           {c.kind === 'screen'
             ? `${KIND_LABEL.screen}: ${zoneTypeName(c.type ?? 'perf', FACADE_TYPE_NAMES)}`
             : KIND_LABEL[c.kind]}
-          {c.source === 'image' && <span className="chip">from photo</span>}
+          {c.source === 'image' && <span className="chip">{c.edited ? 'enhanced from photo' : 'from photo'}</span>}
         </b>
         <span className="row" style={{ gap: 4 }}>
           <button
@@ -138,18 +160,18 @@ function Item({ c, i }: { c: FacadeComponent; i: number }) {
               max={mx}
               step={st}
               unit={u}
-              onChange={(v) => prm(k, v)}
+              onChange={(v) => prmLive(k, v)}
             />
           ))}
         {c.kind !== 'screen' && (
           <Num
             label="Depth"
             value={c.depth}
-            min={0.01}
+            min={0.05}
             max={3}
             step={0.05}
             unit="m"
-            onChange={(v) => upd({ depth: v, assumedDepth: false })}
+            onChange={(v) => live({ depth: v, assumedDepth: false })}
           />
         )}
       </div>
@@ -217,6 +239,8 @@ export function ComponentsGroup() {
           ))}
         </ul>
       )}
+      <PhotoComparison />
+      <CompOptimize />
       <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
         {(['fin', 'louver', 'frame', 'screen'] as ComponentKind[]).map((k) => (
           <button key={k} type="button" className="btn small" onClick={() => add(k)}>

@@ -1,4 +1,5 @@
 // K-nearest climates over the 28 cities, each with a quick physics search. Legacy `cityFeat`, `curFeat`, `knnRun`.
+import { ALL_CITIES } from '../data/cities';
 import { clamp } from '../../lib/math';
 import type { Ctx } from '../context';
 import { autoWind, nearest } from '../climate/irradiance';
@@ -10,7 +11,7 @@ export const cityFeat = (lat: number, ghi: number, ws: number): number[] => [Mat
 export function curFeat(ctx: Ctx): number[] {
   const S = ctx.S,
     ci = nearest(S).i;
-  return cityFeat(S.lat, S.epw ? S.epw.ghiA : CITIES[ci][3], S.ws);
+  return cityFeat(S.lat, S.epw ? S.epw.ghiA : ALL_CITIES[ci][3], S.ws);
 }
 
 export interface KnnRow {

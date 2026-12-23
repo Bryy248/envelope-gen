@@ -1,9 +1,17 @@
 // End-to-end flows in a real browser: onboarding, design changes, worker jobs (progress + cancel), library, exports.
 import { expect, test, type Page } from '@playwright/test';
 
+/** Confirm the default project site (Jakarta, facade facing west) on the landing page. */
+async function confirmSite(page: Page) {
+  await page.getByLabel('City or site name').fill('Jakarta');
+  await page.getByRole('radio', { name: /West/ }).check();
+  await page.getByRole('button', { name: 'Confirm site' }).click();
+}
+
 async function enter(page: Page, path = /Manual control/) {
   await page.addInitScript(() => localStorage.setItem('envgen_tour', '1'));
   await page.goto('/');
+  await confirmSite(page);
   await page.getByRole('button', { name: path }).click();
   await expect(page.getByRole('button', { name: 'Design', exact: true })).toBeVisible();
   await expect(page.locator('.kpi-value').first()).toBeVisible();
@@ -22,10 +30,32 @@ test.afterEach(async ({ page }) => {
   expect(errors.filter((e) => !/fonts\.(googleapis|gstatic)/.test(e))).toEqual([]);
 });
 
-test('landing shows six start options, all enabled', async ({ page }) => {
+test('landing asks for the site first; the six start options open once it is confirmed', async ({ page }) => {
   await page.goto('/');
   await expect(page.locator('.lg-card')).toHaveCount(6);
+  for (const c of await page.locator('.lg-card').all()) await expect(c).toBeDisabled();
+  // empty submit: errors shown and focus moves to the first invalid field
+  await page.getByRole('button', { name: 'Confirm site' }).click();
+  await expect(page.getByLabel('Latitude *')).toBeFocused();
+  await expect(page.getByText('Choose the direction the facade faces.')).toBeVisible();
+  // a custom site name with typed coordinates
+  await page.getByLabel('City or site name').fill('Client tower, Medan');
+  await page.getByLabel('Latitude *').fill('3.59');
+  await page.getByLabel('Longitude *').fill('98.67');
+  await page.getByRole('radio', { name: /South-east/ }).check();
+  await page.getByRole('button', { name: 'Confirm site' }).click();
+  await expect(page.getByRole('heading', { name: 'Client tower, Medan' })).toBeVisible();
   for (const c of await page.locator('.lg-card').all()) await expect(c).toBeEnabled();
+  // the whole studio uses the site
+  await page.getByRole('button', { name: /Manual control/ }).click();
+  await expect(page.locator('#lat')).toHaveValue('3.59');
+  await expect(page.getByText(/faces South-east/).first()).toBeVisible();
+  await page.getByRole('button', { name: 'Export', exact: true }).click();
+  await expect(page.getByText(/envelope-gen_perforated_client-tower-medan_/)).toBeVisible();
+  // remembered on the next visit
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Client tower, Medan' })).toBeVisible();
+  await expect(page.locator('.lg-card').first()).toBeEnabled();
 });
 
 test('precedent input rebuilds the facade from a reference photo', async ({ page }) => {
@@ -43,6 +73,7 @@ test('precedent input rebuilds the facade from a reference photo', async ({ page
     for (let i = 0; i < 4; i++) for (let j = 0; j < 3; j++) x.fillRect(12 + i * 38, 10 + j * 38, 24, 26);
     return c.toDataURL('image/png').split(',')[1];
   });
+  await confirmSite(page);
   const chooser = page.waitForEvent('filechooser');
   await page.getByRole('button', { name: /Precedent input/ }).click();
   await (await chooser).setFiles({ name: 'precedent.png', mimeType: 'image/png', buffer: Buffer.from(b64, 'base64') });
@@ -159,7 +190,7 @@ test('exports download with the spec file-name pattern', async ({ page }) => {
   }
   const [zip] = await Promise.all([
     page.waitForEvent('download'),
-    page.getByRole('button', { name: /All formats/ }).click(),
+    page.getByRole('button', { name: /All design files/ }).click(),
   ]);
   expect(zip.suggestedFilename()).toMatch(/-pack\.zip$/);
 });
@@ -333,4 +364,236 @@ test('client report downloads as PDF (embedded font, several pages) and PNG', as
   const head = fs.readFileSync((await png.path())!).subarray(0, 24);
   expect(head.subarray(1, 4).toString()).toBe('PNG');
   expect(head.readUInt32BE(16)).toBe(1240);
+});
+
+test('segmentation and precedent previews open large, step with the arrow keys and overlay on the photo', async ({
+  page,
+}) => {
+  await enter(page);
+  const b64 = await page.evaluate(() => {
+    const c = document.createElement('canvas');
+    c.width = 160;
+    c.height = 120;
+    const x = c.getContext('2d')!;
+    x.fillStyle = '#b9b2a6';
+    x.fillRect(0, 0, 160, 120);
+    x.fillStyle = '#1d2630';
+    for (let i = 0; i < 4; i++) for (let j = 0; j < 3; j++) x.fillRect(12 + i * 38, 10 + j * 38, 24, 26);
+    return c.toDataURL('image/png').split(',')[1];
+  });
+  await page.locator('#g-motif > summary').click();
+  const chooser = page.waitForEvent('filechooser');
+  await page.getByRole('button', { name: 'Image input' }).click();
+  await (await chooser).setFiles({ name: 'facade.png', mimeType: 'image/png', buffer: Buffer.from(b64, 'base64') });
+  const strip = page.getByRole('button', { name: /Image segmentation preview/ });
+  await expect(strip).toBeVisible();
+  const box = (await strip.boundingBox())!;
+  // the second tile (segmented) sits in the first row, second column
+  await strip.click({ position: { x: box.width * 0.37, y: 20 } });
+  const dlg = page.getByRole('dialog', { name: 'Preview' });
+  await expect(dlg).toBeVisible();
+  await expect(dlg.getByText(/2 · \d zones/)).toBeVisible();
+  await page.keyboard.press('ArrowRight');
+  await expect(dlg.getByText(/3 · Opening density/)).toBeVisible();
+  await dlg.getByRole('button', { name: 'Overlay on photo' }).click();
+  await dlg.getByRole('button', { name: '2×' }).click();
+  await page.keyboard.press('Escape');
+  await expect(dlg).toBeHidden();
+  // precedent: preview what the reader saw
+  await page.getByRole('button', { name: 'Rebuild from photo' }).click();
+  await page.getByRole('button', { name: 'Preview what was read' }).click({ timeout: 30_000 });
+  await expect(page.getByRole('dialog', { name: 'Preview' }).getByText(/Read as: wall, glass/)).toBeVisible();
+});
+
+test('facade components slide live and optimise for performance without changing the type', async ({ page }) => {
+  await enter(page);
+  await page.locator('#g-comp > summary').click();
+  await page.getByRole('button', { name: '+ Vertical fins' }).click();
+  await page.getByRole('button', { name: '+ Louver band' }).click();
+  const before = await ottv(page);
+  // depth slider: drag via the keyboard, the result updates live
+  const depth = page.locator('.comp-item').first().getByLabel('Depth');
+  await depth.focus();
+  for (let k = 0; k < 10; k++) await page.keyboard.press('ArrowRight');
+  await expect.poll(() => ottv(page)).toBeLessThan(before);
+  const ftype = await page.locator('.view-bar ~ p.note').first().textContent();
+  await page.getByRole('button', { name: 'Optimize components for performance' }).click();
+  const dlg = page.getByRole('dialog', { name: 'Optimize facade components' });
+  await dlg.getByRole('button', { name: 'Optimize' }).click();
+  await expect(dlg.getByRole('button', { name: 'Try another option' })).toBeVisible({ timeout: 90_000 });
+  await expect(dlg.locator('.gt-table')).toContainText('OTTV');
+  await dlg.getByRole('button', { name: 'Done' }).click();
+  // same facade type and motif line as before, only sizes changed
+  await expect(page.locator('.view-bar ~ p.note').first()).toHaveText(ftype!);
+});
+
+test('export is grouped in tabs, has IFC and gbXML, and Export all packs everything', async ({ page }) => {
+  await enter(page);
+  await page.getByRole('button', { name: 'Export', exact: true }).click();
+  const fs = await import('node:fs');
+  const tabs = page.getByRole('tablist', { name: 'Export groups' });
+  const card = (t: string) => page.locator('.card', { has: page.getByRole('heading', { name: t, exact: true }) });
+  for (const [title, ext] of [
+    ['IFC4 (BIM)', '.ifc'],
+    ['gbXML 7.03', '.gbxml'],
+  ] as const) {
+    const [dl] = await Promise.all([
+      page.waitForEvent('download'),
+      card(title).getByRole('button', { name: 'Download' }).click(),
+    ]);
+    expect(dl.suggestedFilename()).toMatch(new RegExp('\\' + ext + '$'));
+  }
+  await tabs.getByRole('tab', { name: 'Savings' }).click();
+  const [sv] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByRole('tabpanel', { name: 'Savings' }).getByRole('button', { name: 'PDF report' }).click(),
+  ]);
+  expect(sv.suggestedFilename()).toMatch(/-savings-report\.pdf$/);
+  await page.getByRole('button', { name: 'Export all' }).click();
+  const [all] = await Promise.all([
+    page.waitForEvent('download', { timeout: 60_000 }),
+    page
+      .getByRole('dialog', { name: 'Export all' })
+      .getByRole('button', { name: /All files and the full report/ })
+      .click(),
+  ]);
+  expect(all.suggestedFilename()).toMatch(/-all\.zip$/);
+  const zipText = fs.readFileSync((await all.path())!).toString('latin1');
+  for (const name of ['design/', '.ifc', '.gbxml', 'ground-truth/', 'savings/', '-full-report.pdf'])
+    expect(zipText).toContain(name);
+});
+
+test('savings compares bare glazing with the facade, reacts to what-if values and exports', async ({ page }) => {
+  await enter(page);
+  await page.getByRole('button', { name: 'Savings', exact: true }).click();
+  const saved = page.locator('.savings-stats .kpi').first().locator('.kpi-value');
+  const before = await saved.textContent();
+  await page.getByLabel(/^Tariff \(US\$\/kWh\)/).fill('0.24');
+  await expect(saved).not.toHaveText(before!);
+  await expect(page.getByRole('listitem', { name: /Cooling electricity: bare glazing/ })).toBeVisible();
+  // keyboard readout of the cumulative chart
+  await page.locator('.cum-svg').focus();
+  await page.keyboard.press('End');
+  await expect(page.locator('.cum-readout')).toContainText('Year 20');
+  await page.getByText('Data table').click();
+  await expect(page.locator('.cum-table tbody tr')).toHaveCount(21);
+  await page.getByRole('button', { name: 'Design values' }).click();
+  await expect(saved).toHaveText(before!);
+  const [pdf] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByRole('button', { name: 'Savings report (PDF)' }).click(),
+  ]);
+  expect(pdf.suggestedFilename()).toMatch(/-savings-report\.pdf$/);
+});
+
+test('library catalog builds the best design per type and market panel size, filters and applies', async ({ page }) => {
+  await enter(page);
+  await page.getByRole('button', { name: 'Library', exact: true }).click();
+  await page.getByRole('button', { name: 'Build catalog' }).click();
+  await expect(page.locator('.catalog-card')).toHaveCount(48, { timeout: 120_000 });
+  await page.getByLabel('Facade type').selectOption('bipv');
+  await expect(page.locator('.catalog-card')).toHaveCount(6);
+  await page.getByLabel('Panel size', { exact: true }).selectOption('120 × 240 cm');
+  await expect(page.locator('.catalog-card')).toHaveCount(1);
+  await page.locator('.catalog-card').getByRole('button', { name: 'Use this design' }).click();
+  await expect(page.getByText(/Applied 120 × 240 cm bipv/)).toBeVisible();
+  // the catalog stays valid after applying one of its designs
+  await expect(page.getByText(/changed since this catalog was built/)).toHaveCount(0);
+  const [pdf] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByRole('button', { name: 'Catalog (PDF)' }).click(),
+  ]);
+  expect(pdf.suggestedFilename()).toMatch(/-catalog\.pdf$/);
+  await page.getByRole('button', { name: 'Design', exact: true }).click();
+  await page.locator('#g-motif > summary').click();
+  await expect(page.getByLabel('Panel size (market formats)')).toHaveValue('120 × 240 cm');
+});
+
+test('performance shows model notes, an optional Wienold glare model and the SNI 6389 compliance screen', async ({
+  page,
+}) => {
+  await enter(page);
+  await page.getByRole('button', { name: 'Performance', exact: true }).click();
+  const notes = page.locator('.card', { hasText: 'Model notes & validation' });
+  await expect(notes.locator('.uncert')).toHaveCount(5);
+  await expect(notes.locator('.uncert').first()).toHaveText('not yet validated');
+  await expect(page.locator('.kpi-grid .uncert').first()).toHaveText('not yet validated');
+  await notes.getByRole('button', { name: 'How we validate this' }).click();
+  await expect(page.getByRole('dialog', { name: 'How we validate this' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await notes.getByLabel('Glare model').selectOption('wienold');
+  await expect(notes.getByText(/Simplified Wienold: DGP =/)).toBeVisible();
+  const code = page.locator('.card', { hasText: 'Building code compliance' });
+  await expect(code.getByLabel('Building code')).toHaveValue('sni6389');
+  await expect(code.getByRole('row', { name: /RTTV/ })).toContainText('not assessed');
+  const [pdf] = await Promise.all([
+    page.waitForEvent('download'),
+    code.getByRole('button', { name: 'Compliance check (PDF)' }).click(),
+  ]);
+  expect(pdf.suggestedFilename()).toMatch(/-compliance\.pdf$/);
+});
+
+test('city search covers the extra climate stations and points to onebuilding.org', async ({ page }) => {
+  await enter(page);
+  const search = page.getByLabel('Find a city');
+  await search.fill('Makassar');
+  await expect(page.getByText(/Nearest climate station: Makassar \(0 km\) · GHI ≈ 1960/)).toBeVisible();
+  await page.getByText('Where to get a weather file').click();
+  await expect(page.getByRole('link', { name: 'climate.onebuilding.org' })).toHaveAttribute(
+    'href',
+    'https://climate.onebuilding.org/',
+  );
+});
+
+test('an exported IFC imports back as the facade outline after a preview', async ({ page }) => {
+  await enter(page);
+  await page.getByRole('button', { name: 'Export', exact: true }).click();
+  const card = page.locator('.card', { has: page.getByRole('heading', { name: 'IFC4 (BIM)', exact: true }) });
+  const [dl] = await Promise.all([page.waitForEvent('download'), card.getByRole('button').first().click()]);
+  const file = await dl.path();
+  await page.getByRole('button', { name: 'Design', exact: true }).click();
+  await page.locator('#g-base > summary').click();
+  await page.locator('#g-base input[type=file][accept=".ifc"]').setInputFiles(file);
+  const dlg = page.getByRole('dialog', { name: 'Import facade from IFC' });
+  await expect(dlg.getByText(/Front elevation · \d+\.\d × \d+\.\d m/)).toBeVisible({ timeout: 30_000 });
+  await dlg.getByLabel('Elevation').selectOption('side');
+  await expect(dlg.getByText(/Side elevation/)).toBeVisible();
+  await dlg.getByLabel('Elevation').selectOption('auto');
+  await dlg.getByRole('button', { name: 'Apply outline' }).click();
+  await expect(page.getByText(/Imported the front elevation of .+: \d+\.\d × \d+\.\d m/)).toBeVisible();
+});
+
+test('the hourly model can be split per floor', async ({ page }) => {
+  await enter(page);
+  await page.locator('#g-perf > summary').click();
+  const per = page.getByLabel('Per-floor detail (slower)');
+  await expect(per).toBeDisabled();
+  await page.getByLabel('Hourly thermal + daylight simulation').check();
+  await per.check();
+  await page.getByRole('button', { name: 'Performance', exact: true }).click();
+  const card = page.locator('.card', { hasText: 'Per-floor detail (hourly model)' });
+  await expect(card).toBeVisible({ timeout: 30_000 });
+  expect(await card.locator('tbody tr').count()).toBeGreaterThanOrEqual(3);
+});
+
+test('insights explain each analysis in plain language instead of listing the methods', async ({ page }) => {
+  await enter(page);
+  await page.getByRole('button', { name: 'Insights', exact: true }).click();
+  await expect(page.getByText(/Classical ML only/)).toHaveCount(0);
+  const about = page.locator('.about-tab');
+  await expect(about).toContainText('What it is for');
+  await expect(about).toContainText('which design settings change the chosen result the most');
+  await page.getByRole('button', { name: /3 · Variants/ }).click();
+  await expect(about).toContainText('saved variants on a map');
+});
+
+test('savings in rupiah has a single PLN tariff field that also drives the detailed tables', async ({ page }) => {
+  await enter(page);
+  await page.getByRole('button', { name: 'Savings', exact: true }).click();
+  await page.getByRole('button', { name: 'Rupiah (PLN)' }).click();
+  const tariff = page.getByLabel(/PLN tariff/);
+  await expect(tariff).toHaveCount(1);
+  await tariff.fill('2000');
+  await tariff.blur();
+  await expect(page.getByText(/Rp 2,000\/kWh/)).toBeVisible();
 });

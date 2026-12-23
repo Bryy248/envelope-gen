@@ -2,7 +2,18 @@ import { R } from '../../lib/math';
 import type { EpwData, EpwHour } from '../types';
 import { sunPos } from './sun';
 
-/** Parse an EnergyPlus weather file (8,760 hourly rows). Legacy `parseEPW`. Throws on invalid input. */
+/** Radiation column, 0 for a missing value (9999) or an unreadable cell. */
+const rad = (v: string): number => {
+  const x = +v;
+  return Number.isFinite(x) && x >= 0 && x < 9999 ? x : 0;
+};
+
+/**
+ * Parse an EnergyPlus weather file. Legacy `parseEPW`; throws on invalid input.
+ * Layout: 8 header lines (LOCATION: city, state, country, source, WMO, latitude, longitude, time zone,
+ * elevation), then 8,760 hourly rows. Columns used (0-based): 1 month, 2 day, 3 hour, 6 dry-bulb °C, 13 GHI, 14 DNI,
+ * 15 DHI (Wh/m²), 18 diffuse illuminance (lux), 20 wind direction (°), 21 wind speed (m/s).
+ */
 export function parseEPW(tx: string): EpwData {
   const L = tx.split(/\r?\n/),
     h = L[0].split(',');
@@ -32,12 +43,13 @@ export function parseEPW(tx: string): EpwData {
       r: EpwHour = {
         m,
         h: hh,
-        ghi: +c[13],
-        dni: +c[14],
-        dhi: +c[15],
+        // EnergyPlus missing-value codes: radiation 9999, dry-bulb 99.9 (then the previous hour is kept)
+        ghi: rad(c[13]),
+        dni: rad(c[14]),
+        dhi: rad(c[15]),
         wd: +c[20],
         ws: +c[21],
-        ta: +c[6],
+        ta: +c[6] >= 99.9 ? (d.length ? d[d.length - 1].ta : 27) : +c[6],
         al: p.al,
         az: p.az,
       };

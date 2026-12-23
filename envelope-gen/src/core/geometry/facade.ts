@@ -188,7 +188,15 @@ export function build(ctx: Ctx): Build {
   const P = poly(S);
   let m = S.mod;
   while (Math.round(S.w / m) * Math.round(S.h / m) > 900) m *= 1.1;
-  const r = Math.max(1, Math.round(S.h / m)),
+  // v3: a rectangular market panel sets rows and columns on its own (scaled up together past 900 cells)
+  let pw = S.panel ? Math.max(0.1, S.panel.w) : 0,
+    ph = S.panel ? Math.max(0.1, S.panel.h) : 0;
+  if (S.panel)
+    while (Math.round(S.w / pw) * Math.round(S.h / ph) > 900) {
+      pw *= 1.1;
+      ph *= 1.1;
+    }
+  const r = Math.max(1, Math.round(S.h / (S.panel ? ph : m))),
     Y = ax(seed, r, S.h, S.gv / 100, 2),
     sh: Poly[] = [],
     cells: Cell[] = [],
@@ -212,7 +220,7 @@ export function build(ctx: Ctx): Build {
       rows.push([]);
       continue;
     }
-    const c = Math.max(1, Math.round(w0 / m));
+    const c = Math.max(1, Math.round(w0 / (S.panel ? pw : m)));
     maxc = Math.max(maxc, c);
     const X = ax(seed, c, w0, S.gv / 100, 1),
       rowArr: Cell[] = [];

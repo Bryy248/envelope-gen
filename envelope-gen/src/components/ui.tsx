@@ -113,15 +113,17 @@ export function Check({
   checked,
   onChange,
   title,
+  disabled,
 }: {
   label: ReactNode;
   checked: boolean;
   onChange: (v: boolean) => void;
   title?: string;
+  disabled?: boolean;
 }) {
   return (
-    <label className="check" title={title}>
-      <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} />
+    <label className={'check' + (disabled ? ' disabled' : '')} title={title}>
+      <input type="checkbox" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
       {label}
     </label>
   );

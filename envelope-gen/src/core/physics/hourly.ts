@@ -1,4 +1,5 @@
 // 8,760-hour (or 365-day synthetic) single-zone heat balance + hourly illuminance. Legacy `hourlyRun`.
+import { hourlyPerFloor, type FloorResult } from './hourlyFloors';
 import { accBlock } from '../components';
 import { clamp, R } from '../../lib/math';
 import { synthHours } from '../climate/sun';
@@ -15,6 +16,8 @@ export interface HourlyResult {
   sDA: number;
   ASE: number;
   occH: number;
+  /** v3 per-floor detail, when S.perFloor is on */
+  perFloor?: FloorResult[];
 }
 
 export function hourlyRun(
@@ -23,6 +26,8 @@ export function hourlyRun(
   blk: BlockFn | null | undefined,
   Bk: Build | null,
 ): HourlyResult {
+  // kinetic screens keep the lumped model (their blade angle is solved per hour for the whole facade)
+  if (S.perFloor && !Bk?.kin) return hourlyPerFloor(S, block0, blk, Bk);
   const A = area(S),
     wwr = S.wwr / 100,
     mt = MATERIALS[S.mat],

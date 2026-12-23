@@ -1,6 +1,7 @@
 import { R } from '../../lib/math';
+import { ALL_CITIES } from '../data/cities';
 import type { Box6, Ctx } from '../context';
-import { CITIES, SNI_SF, type City } from '../data/tables';
+import { SNI_SF, type City } from '../data/tables';
 import type { BlockFn, DesignParams, SunPos } from '../types';
 import { sunPos } from './sun';
 
@@ -43,7 +44,7 @@ export function Qh(S: DesignParams, az: number, blk: BlockFn | null | undefined)
 export function nearest(S: Pick<DesignParams, 'lat' | 'lon'>): { i: number; km: number } {
   let b = 0,
     bd = 1e9;
-  CITIES.forEach((d, i) => {
+  ALL_CITIES.forEach((d, i) => {
     const a =
         Math.sin(((d[1] - S.lat) * R) / 2) ** 2 +
         Math.cos(S.lat * R) * Math.cos(d[1] * R) * Math.sin(((d[2] - S.lon) * R) / 2) ** 2,
@@ -126,13 +127,13 @@ export function solarFactor(ctx: Ctx, blk: BlockFn | null): number {
     ? SNI_SF[S.az]
     : S.epw
       ? (243 * Qh(S, S.az, blk)) / QREF
-      : SFof(S.lat, S.az, CITIES[n.i][3], blk);
+      : SFof(S.lat, S.az, ALL_CITIES[n.i][3], blk);
 }
 
 /** Solar factor for another azimuth of the 360° envelope. Legacy `sfFor` (v3). */
 export function sfFor(ctx: Ctx, az: number, blk: BlockFn | null, lat: number | null | undefined): number {
   const S = ctx.S;
-  const cd = CITIES.find((x) => x[1] === lat) || CITIES[nearest(S).i];
+  const cd = ALL_CITIES.find((x) => x[1] === lat) || ALL_CITIES[nearest(S).i];
   return S.sfsrc === 'sni'
     ? SNI_SF[((az % 360) + 360) % 360]
     : S.epw
@@ -142,7 +143,7 @@ export function sfFor(ctx: Ctx, az: number, blk: BlockFn | null, lat: number | n
 
 /** City row for a latitude (exact match, else nearest). Legacy `cityOf` (v2). */
 export const cityOf = (S: DesignParams, lat: number | null | undefined): City =>
-  CITIES.find((x) => x[1] === lat) || CITIES[nearest(S).i];
+  ALL_CITIES.find((x) => x[1] === lat) || ALL_CITIES[nearest(S).i];
 
 /** Vertical irradiation for typology physics (cached like legacy `hvOf`). */
 export function hvOf(ctx: Ctx, blk: BlockFn | null | undefined, lat: number | null | undefined): number {

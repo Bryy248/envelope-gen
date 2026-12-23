@@ -16,7 +16,7 @@ import { sunPos } from '../../core/climate/sun';
 import { DESIGN_DAYS, MOTIFS, ORIENTATIONS } from '../../core/data/tables';
 import { kinPose } from '../../core/geometry/facade';
 import { cellAt } from '../../core/geometry/typology';
-import { LAYERS, OK_COLOR, WORST_COLORS, WORST_INFO, type LayerKey } from '../../core/physics/layers';
+import { GLARE_CATS, LAYERS, OK_COLOR, WORST_COLORS, WORST_INFO, type LayerKey } from '../../core/physics/layers';
 import { heatCol, runoffCol } from '../../core/physics/wind';
 import { applySelection, brushCell, change, ovPush, ovRedo, ovUndo, record, saveVariant } from '../../state/actions';
 import { engine } from '../../state/engine';
@@ -25,7 +25,7 @@ import { ALL_MODES, makeView, viewDim, viewMode, type OverlayMode } from '../../
 import { drawElevation, type ElevationView } from '../../render/elevation2d';
 import { Viewport3D, webglAvailable, type CameraPreset } from '../../render/viewport3d';
 import { FlowLayer } from '../../render/flow3d';
-import { useCfd } from '../../state/cfd';
+import { currentKey, useCfd } from '../../state/cfd';
 import { CfdPanel, FlowLegend } from './CfdPanel';
 
 const LEG: Partial<Record<OverlayMode, string>> = {
@@ -36,8 +36,10 @@ const LEG: Partial<Record<OverlayMode, string>> = {
   worst: WORST_INFO,
 };
 
-function scaleOf(kind: OverlayMode): { stops: string[]; lo: string; hi: string } | null {
+function scaleOf(kind: OverlayMode, wienold = false): { stops: string[]; lo: string; hi: string } | null {
   if (kind === 'plain') return null;
+  if (kind === 'glare' && wienold)
+    return { stops: GLARE_CATS.map((g) => g[2]), lo: 'imperceptible', hi: 'intolerable' };
   if (kind === 'worst') return { stops: [...Object.values(WORST_COLORS), OK_COLOR], lo: 'issue', hi: 'in range' };
   if (kind === 'heat' || kind === 'wind')
     return {
@@ -91,10 +93,13 @@ export function Viewport() {
     return () => ro.disconnect();
   }, [show2d]);
 
+  // v3 §6.7: a settled CFD run of this design replaces the analytic Cp on the 2D wind layer
+  const cpMap = kind === 'wind' && cfd.kpi?.cp && cfd.kpiKey === currentKey() ? cfd.kpi.cp : null;
   const draw2d = useCallback(() => {
     if (!cv.current || !engine.B || !engine.M) return;
+    engine.cpCfd = cpMap;
     view.current = drawElevation(cv.current, engine, { width, kind, selection: new Set(selection), selRect });
-  }, [width, kind, selection, selRect]);
+  }, [width, kind, selection, selRect, cpMap]);
 
   useEffect(() => {
     if (show2d) draw2d();
@@ -259,8 +264,15 @@ export function Viewport() {
       ? B
         ? `${MOTIFS[S.motif][0]}${S.img ? ' + image map' : ''} · ${B.cells.length} panels across ${B.rows ? B.rows.length : B.r} rows · mean open ${(B.oavg * 100).toFixed(0)}% · faces ${ORIENTATIONS[S.az]}`
         : ''
-      : LEG[kind] || LAYERS[kind as LayerKey]?.info || '';
-  const scale = scaleOf(kind);
+      : kind === 'wind' && cpMap
+        ? `Wind map from the CFD preview: pressure coefficient Cp on the facade (red = overpressure, blue = suction), from a settled lattice Boltzmann run${cpMap.d3 ? '' : ' (2D slice, spread over the height with the inflow profile)'}. Arrows and dots still show the incoming wind.`
+        : kind === 'wind'
+          ? (LEG.wind ?? '') +
+            ' Run the CFD preview (3D view, Wind layer) to replace this analytic Cp with the solver’s.'
+          : kind === 'glare' && S.dgpMode === 'wienold'
+            ? 'Glare by DGP category (simplified Wienold): green < 35 % imperceptible, yellow 35–40 % perceptible, orange 40–45 % disturbing, red ≥ 45 % intolerable. A simplification, not ray-tracing.'
+            : LEG[kind] || LAYERS[kind as LayerKey]?.info || '';
+  const scale = scaleOf(kind, S.dgpMode === 'wienold');
   const alt = M
     ? `Facade elevation, ${kind === 'plain' ? 'plain' : kind + ' overlay'}. OTTV ${M.ottv.toFixed(1)} W/m², sDA ${M.sDA.toFixed(0)}%, mean open ${B ? (B.oavg * 100).toFixed(0) : '–'}%.`
     : 'Facade elevation';

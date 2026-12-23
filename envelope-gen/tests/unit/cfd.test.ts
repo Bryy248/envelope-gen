@@ -93,3 +93,27 @@ describe('CFD preview solver', () => {
     expect(s.section('y', 0)!.h).toBe(s.G.nz - 1);
   });
 });
+
+describe('facade Cp from the solver (v3 §6.7)', () => {
+  const mid = (s: CfdSim) => {
+    const m = s.facadeCp()!,
+      r = Math.floor(m.nz / 2);
+    return m.cp[r * m.nx + Math.floor(m.nx / 2)];
+  };
+  it('is positive on the windward face and negative on the leeward face', () => {
+    const box: CfdInput['boxes'] = [[-8, 8, -4, 4, 12]],
+      wind = new CfdSim(base({ boxes: box })),
+      lee = new CfdSim(base({ boxes: box, wdy: 1 }));
+    wind.run(1200);
+    lee.run(1200);
+    const m = wind.facadeCp()!;
+    expect(m.nx).toBeGreaterThan(5);
+    expect(m.nz).toBe(8);
+    expect(m.d3).toBe(false);
+    expect(mid(wind)).toBeGreaterThan(0.1);
+    expect(mid(wind)).toBeLessThan(1.5);
+    expect(mid(lee)).toBeLessThan(0);
+    // the KPIs carry the map for the 2D wind layer
+    expect(wind.kpi().cp?.nx).toBe(m.nx);
+  }, 60_000);
+});

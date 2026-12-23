@@ -52,9 +52,20 @@ export interface CfdKpi {
   utciBand: string;
   /** share of the area around the building at strong heat stress or worse (UTCI ≥ 32 °C) */
   hotShare: number;
+  /** v3 §6.7: pressure coefficient on the facade face from the solver */
+  cp?: FacadeCp;
 }
 
 /** settled: relative change of the averaged velocity per 100 steps below this, after MIN_STEPS */
+/** Cp over the facade: row-major, row 0 at the ground, columns left → right along the facade (width x0…x1, height h). */
+export interface FacadeCp {
+  nx: number;
+  nz: number;
+  cp: number[];
+  /** 3D: one row per solver layer; 2D: the pedestrian slice spread over the height with the inflow power law */
+  d3: boolean;
+}
+
 export const STEADY_RESIDUAL = 4e-3;
 export const MIN_STEPS = 1500;
 /** stop anyway after this many steps; the result is then the time average (the wake keeps shedding vortices) */
@@ -311,7 +322,53 @@ export class CfdSim {
       utciP95: q(uc, 0.95),
       utciBand: utciBand(um),
       hotShare: this.ring.length ? hot / this.ring.length : 0,
+      cp: this.facadeCp(),
     };
+  }
+
+  /**
+   * Pressure coefficient on the facade face: pressure of the first fluid cell in front of the facade, per column and
+   * layer, over the dynamic pressure of the inflow at roof height (Cp = p / ½ρU_h²).
+   */
+  facadeCp(): FacadeCp | undefined {
+    const G = this.G,
+      I = this.I,
+      b = I.bld,
+      F = this.F(),
+      { nx, ny, NL, dx } = G;
+    const i0 = clamp(Math.ceil((b.x0 - G.x0) / dx - 0.5), 1, nx - 2),
+      i1 = clamp(Math.floor((b.x1 - G.x0) / dx - 0.5), 1, nx - 2),
+      jMid = clamp(Math.floor(((b.yFront + b.yBack) / 2 - G.y0) / dx), 1, ny - 2),
+      Uh = I.ws * Math.pow(Math.max(b.h, 1) / 10, I.alpha),
+      q = 0.5 * 1.2 * Uh * Uh;
+    if (i1 < i0 || q <= 0) return undefined;
+    const front = (k: number, i: number): number | null => {
+      let j = jMid;
+      while (j < ny - 1 && G.solid[k * NL + i + nx * j]) j++;
+      return j < ny - 1 && j !== jMid ? (F.r[k * NL + i + nx * j] - 1) * F.psc : null;
+    };
+    const cols = i1 - i0 + 1,
+      cp: number[] = [];
+    if (G.d3) {
+      const layers: number[] = [];
+      for (let k = 1; k < G.nz - 1 && (k - 0.5) * dx < b.h; k++) layers.push(k);
+      for (const k of layers)
+        for (let i = i0; i <= i1; i++) {
+          const p = front(k, i);
+          cp.push(p == null ? 0 : p / q);
+        }
+      return { nx: cols, nz: layers.length, cp, d3: true };
+    }
+    // 2D: the slice at zs, scaled to each height band with the inflow power law (pressure ∝ U²)
+    const nz = 8,
+      row: number[] = [];
+    for (let i = i0; i <= i1; i++) row.push(front(0, i) ?? 0);
+    for (let r = 0; r < nz; r++) {
+      const z = ((r + 0.5) / nz) * b.h,
+        f = Math.pow(Math.max(z, 0.5) / Math.max(I.zs, 0.5), 2 * I.alpha);
+      for (const p of row) cp.push((p * f) / q);
+    }
+    return { nx: cols, nz, cp, d3: false };
   }
 
   /**

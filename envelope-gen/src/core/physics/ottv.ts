@@ -203,6 +203,7 @@ export function calcBase(ctx: Ctx, Bq: Build, sf0: number, lat: number, blkG: Bl
     eui0,
     embC,
     hourly: !!HR,
+    ...(HR?.perFloor ? { perFloor: HR.perFloor } : {}),
     massWindMit: MF.windMit,
     massSelfShade: MF.selfShade,
     kin: Bq.kin ? { theta: KA!.theta, T: KA!.T } : null,

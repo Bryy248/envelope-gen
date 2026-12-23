@@ -1,9 +1,12 @@
 // User actions. Components call these; they update the stores (never compute results themselves).
+import { ALL_CITIES } from '../core/data/cities';
+import { ifcStr } from '../core/export/ifc';
+import { gbxmlStr } from '../core/export/gbxml';
+import { siteName } from './site';
 import type { Box6 } from '../core/context';
 import { parseEPW } from '../core/climate/epw';
-import { nearest } from '../core/climate/irradiance';
 import { defaultParams, MASSING_DEFAULTS, PRESETS, switchFacadeType } from '../core/data/defaults';
-import { CITIES, MATERIALS, MOTIFS, type FacadeType } from '../core/data/tables';
+import { MATERIALS, MOTIFS, type FacadeType } from '../core/data/tables';
 import { csvStr, dxfStr, jsonStr, objStr, panelCsv, pdfStr, svgStr } from '../core/export/formats';
 import type { Variant } from '../core/export/tables';
 import { zip, type ZipEntry } from '../core/export/zip';
@@ -126,7 +129,7 @@ export function setFacadeType(t: FacadeType): void {
 }
 export function setCity(i: number): void {
   record();
-  set({ lat: CITIES[i][1], lon: CITIES[i][2], epw: null });
+  set({ lat: ALL_CITIES[i][1], lon: ALL_CITIES[i][2], epw: null });
 }
 export function resetMassing(): void {
   record();
@@ -221,7 +224,7 @@ export async function loadImageFile(file: File): Promise<boolean> {
       .getState()
       .note(
         'img',
-        'Image loaded. Press Generate model from image to segment it and apply the k-means bands to the facade.',
+        'Image loaded. Check the zones in the preview, then press Pattern match only or Rebuild from photo to apply it to the facade.',
       );
     return true;
   } catch (e) {
@@ -499,9 +502,8 @@ const TYPE_SLUG: Record<FacadeType, string> = {
 };
 /** `envelope-gen_<typology>_<city>_<date>` (spec § Ekspor file). */
 export function exportBase(): string {
-  const S = P(),
-    city = S.epw ? S.epw.name.split(',')[0] : CITIES[nearest(S).i][0];
-  return `envelope-gen_${TYPE_SLUG[S.ftype]}_${slug(city)}_${today()}`;
+  const S = P();
+  return `envelope-gen_${TYPE_SLUG[S.ftype]}_${slug(siteName())}_${today()}`;
 }
 
 export type ExportKind =
@@ -515,6 +517,8 @@ export type ExportKind =
   | 'objzip'
   | 'csv'
   | 'panels'
+  | 'ifc'
+  | 'gbxml'
   | 'all';
 export async function doExport(kind: ExportKind): Promise<void> {
   if (!engine.B || !engine.M) return;
@@ -532,6 +536,8 @@ export async function doExport(kind: ExportKind): Promise<void> {
     else if (kind === 'objzip') download(nm + '-obj.zip', zip([[nm + '.obj', objStr(engine)]]), 'application/zip');
     else if (kind === 'csv') download(nm + '-performance.csv', csvStr(engine, variants), 'text/csv');
     else if (kind === 'panels') download(nm + '-panels.csv', panelCsv(engine), 'text/csv');
+    else if (kind === 'ifc') download(nm + '.ifc', ifcStr(engine, siteName()), 'application/x-step');
+    else if (kind === 'gbxml') download(nm + '.gbxml', gbxmlStr(engine, siteName()), 'application/xml');
     else {
       const png = new Uint8Array(await (await pngBlob(engine)).arrayBuffer());
       const files: ZipEntry[] = [
@@ -542,6 +548,8 @@ export async function doExport(kind: ExportKind): Promise<void> {
         [nm + '.png', png],
         [nm + '-performance.csv', csvStr(engine, variants)],
         [nm + '.json', jsonStr(engine)],
+        [nm + '.ifc', ifcStr(engine, siteName())],
+        [nm + '.gbxml', gbxmlStr(engine, siteName())],
       ];
       download(nm + '-pack.zip', zip(files), 'application/zip');
     }

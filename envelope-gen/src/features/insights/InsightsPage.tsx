@@ -17,6 +17,71 @@ import { change, record, rematchImage } from '../../state/actions';
 import { engine, runJob } from '../../state/engine';
 import { useDesign, useLibrary, useMl, useResult, useUi } from '../../state/stores';
 
+/** Plain-language explanation per analysis: what it is for, when to use it and how to read it (v3 text pass). */
+const ABOUT: readonly { what: string; when: string; read: string }[] = [
+  {
+    what: 'Shows which design settings change the chosen result the most.',
+    when: 'Before fine-tuning, to know which sliders are worth your time and which barely matter.',
+    read: 'A longer bar means a bigger effect. Bars to the right raise the result, bars to the left lower it.',
+  },
+  {
+    what: 'Searches for the best design for one goal in as few simulations as possible, learning from each try where to look next.',
+    when: 'When you want the strongest option for a single target, such as the lowest OTTV.',
+    read: 'The score improves over the tries; apply the best design when it stops improving.',
+  },
+  {
+    what: 'Places your saved variants on a map so that similar designs sit close together and groups them.',
+    when: 'When you have many variants and want a short list of options that are really different for a client.',
+    read: 'Points far apart are different designs. Groups describe similarity, not quality.',
+  },
+  {
+    what: 'Finds the trade-off designs between energy, daylight and cost: designs that cannot get better on one without getting worse on another.',
+    when: 'When you want to show a client the range of sensible options and what each one costs.',
+    read: 'Each point on the front is a fair compromise. Click one to apply it.',
+  },
+  {
+    what: 'Finds the built-in cities whose climate is closest to your site and what worked there.',
+    when: 'At the start of a project, as a starting point for the motif and the open area.',
+    read: 'A suggestion only; the results for your own site stay the reference.',
+  },
+  {
+    what: 'Reads a photo or sketch into zones using brightness and texture, more carefully than the simple zone split.',
+    when: 'When the zones from Image input look wrong, for example glass and cladding of the same brightness.',
+    read: 'Each colour is a zone. Apply it to let the panel pattern follow those zones.',
+  },
+  {
+    what: 'Learns a quick stand-in for the full calculation, so changes show an estimate instantly.',
+    when: 'For fast what-if checks while exploring; confirm the final design with the full calculation.',
+    read: 'The error shown tells you how far the estimate may be off. Retrain after changing the design.',
+  },
+  {
+    what: 'Compares the model with real measurements, such as monthly energy bills, and flags designs that look unusual.',
+    when: 'When you have measured data from a building and want to know how far the model is from reality.',
+    read: 'A slope near 1 and an intercept near 0 mean the model matches the data. It does not change any result.',
+  },
+];
+
+function AboutTab({ tab }: { tab: number }) {
+  const a = ABOUT[tab];
+  if (!a) return null;
+  return (
+    <dl className="about-tab">
+      <div>
+        <dt>What it is for</dt>
+        <dd>{a.what}</dd>
+      </div>
+      <div>
+        <dt>When to use it</dt>
+        <dd>{a.when}</dd>
+      </div>
+      <div>
+        <dt>How to read it</dt>
+        <dd>{a.read}</dd>
+      </div>
+    </dl>
+  );
+}
+
 const TABS = [
   'Sensitivity',
   'Bayesian optimisation',
@@ -36,11 +101,6 @@ export default function InsightsPage() {
   return (
     <div className="page">
       <h1 className="page-title">Insights · classical machine learning</h1>
-      <p className="page-sub">
-        Classical ML only: regression, Gaussian processes, PCA, k-means, NSGA-II, K-nearest neighbours, Gaussian
-        mixtures and isolation forests. Not a neural network and not an LLM. Models are fitted in your browser to runs
-        of the physics model, kept in memory only, and the physics simulation stays the reference.
-      </p>
       {simple && <p className="note">Simple mode shows the 3 most useful analyses. Switch to Advanced to see all 8.</p>}
       <div className="row" style={{ margin: '12px 0 16px' }}>
         <PillTabs label="Analyses" items={items} value={tab} onChange={(t) => useMl.getState().set({ tab: t })} />
@@ -57,6 +117,7 @@ export default function InsightsPage() {
           />
         </label>
       </div>
+      <AboutTab tab={tab} />
       {tab === 0 && <Sensitivity />}
       {tab === 1 && <Bayes />}
       {tab === 2 && <Pca />}
