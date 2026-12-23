@@ -38,10 +38,15 @@ describe('per-floor hourly model', () => {
 
   it('takes at most about twice the lumped time for 10 floors', () => {
     const S = { ...defaultParams(), h: 32, hourly: true } as DesignParams;
+    // best of several runs, so a busy machine (parallel test files) does not decide the ratio
     const time = (p: DesignParams) => {
-      const t = performance.now();
-      for (let i = 0; i < 5; i++) hourlyRun(p, 0.4, null, null);
-      return performance.now() - t;
+      let best = Infinity;
+      for (let i = 0; i < 7; i++) {
+        const t = performance.now();
+        hourlyRun(p, 0.4, null, null);
+        best = Math.min(best, performance.now() - t);
+      }
+      return best;
     };
     time(S);
     time({ ...S, perFloor: true });

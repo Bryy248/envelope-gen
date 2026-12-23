@@ -38,6 +38,8 @@ export function confirmSite(s: Site): void {
   useSite.setState({ site: s });
   lsSet(KEY, JSON.stringify(s));
   apply(s);
+  // v4: a project started from onboarding follows the wind of its design month (older designs keep year-round)
+  if (!useDesign.getState().params.wsrc) useDesign.getState().set({ wsrc: 'month', wauto: true });
 }
 
 /** Name to show for the current design location: the confirmed site, else the nearest built-in city. */

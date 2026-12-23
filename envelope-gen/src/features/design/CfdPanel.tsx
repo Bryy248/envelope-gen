@@ -193,7 +193,12 @@ export function CfdPanel({ layer }: { layer: 'wind' | 'heat' }) {
       )}
       <div className="row" style={{ gap: 16, flexWrap: 'wrap' }}>
         <Check label="Moving particles" checked={s.particles} onChange={(v) => setCfdPrefs({ particles: v })} />
-        <Check label="Streamlines" checked={s.streams} onChange={(v) => setCfdPrefs({ streams: v })} />
+        <Check
+          label={s.mode === '3d' ? '3D streamlines' : 'Streamlines'}
+          checked={s.streams}
+          onChange={(v) => setCfdPrefs({ streams: v })}
+        />
+        <Check label="Arrows" checked={s.arrows} onChange={(v) => setCfdPrefs({ arrows: v })} />
         <Check label="Colour-blind friendly palette" checked={s.cvd} onChange={(v) => setCfdPrefs({ cvd: v })} />
       </div>
       {k && steady && (

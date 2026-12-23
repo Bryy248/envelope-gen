@@ -1,9 +1,11 @@
 // Three.js r128 model. Legacy `init3`, `cam3`, `draw3d`, `kin3dBuild`, `fx3d` (v2), `x3d` (v3), `sunTo3d`,
 // camera presets and day/night sky (analysis-layer script). Geometry and materials are disposed on rebuild.
+import type { SunHours } from '../core/climate/sunHours';
 import * as THREE from 'three';
 import { clamp, R } from '../lib/math';
 import type { Ctx } from '../core/context';
-import { MATERIALS } from '../core/data/tables';
+import { DESIGN_DAYS, MATERIALS } from '../core/data/tables';
+import { sunPos } from '../core/climate/sun';
 import { hash, inPoly, poly, spanAt } from '../core/geometry/basics';
 import { cellAt, egDep, etLc, framePolys, fxPolys, lattice, nearCell, origP, pvSel } from '../core/geometry/typology';
 import { warpPoint } from '../core/geometry/massing';
@@ -28,7 +30,9 @@ function clipPlanes(S: { w: number; h: number }, r: Rect): THREE.Plane[] {
 }
 
 const sq = Math.sqrt;
-export type CameraPreset = 'front' | 'oblique' | 'bird' | 'eye';
+export type CameraPreset = 'front' | 'oblique' | 'bird' | 'eye' | 'overview' | 'top';
+
+const STUDIO_BG = 0x0e141b;
 
 interface Item {
   x: number;
@@ -74,6 +78,13 @@ export class Viewport3D {
   private th = 0.5;
   private ph = 0.2;
   private rad = 30;
+  /** v4 studio: side of the CFD domain (m), or 0 when the studio is closed */
+  private studioL = 0;
+  private maxRad = 120;
+  /** v4 studio decoration (compass, sun path, sun) in ground coordinates, follows the flow group */
+  private deco = new THREE.Group();
+  /** v4 Sun path tab: ground coloured by hours of direct sun */
+  private sunPlane: THREE.Mesh | null = null;
   private eye: { y: number; z: number } | null = null;
   private dragging = false;
   private lx = 0;
@@ -97,7 +108,7 @@ export class Viewport3D {
     this.r.localClippingEnabled = true;
     el.appendChild(this.r.domElement);
     this.r.domElement.setAttribute('aria-hidden', 'true');
-    this.sc.add(this.grp, this.flow);
+    this.sc.add(this.grp, this.flow, this.deco);
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(2048, 2048);
     this.sc.add(this.sun, this.sun.target, new THREE.HemisphereLight(0xcfe3ff, 0x887766, 0.55));
@@ -133,7 +144,7 @@ export class Viewport3D {
     };
     c.onwheel = (e) => {
       e.preventDefault();
-      this.rad = clamp(this.rad * (1 + e.deltaY * 0.001), 6, 120);
+      this.rad = clamp(this.rad * (1 + e.deltaY * 0.001), 6, this.maxRad);
       this.render();
     };
   }
@@ -143,7 +154,7 @@ export class Viewport3D {
     this.eye = null;
     this.th += dTh;
     this.ph = clamp(this.ph + dPh, -0.1, 1.4);
-    this.rad = clamp(this.rad * (1 + dRad), 6, 120);
+    this.rad = clamp(this.rad * (1 + dRad), 6, this.maxRad);
     this.render();
   }
 
@@ -165,8 +176,21 @@ export class Viewport3D {
   }
 
   preset(key: CameraPreset, S: Ctx['S']): void {
-    const big = Math.max(S.w, S.h, 8);
-    if (key === 'eye') this.eye = { y: -S.h / 2 + 1.6, z: big * 0.9 + 5 };
+    const big = Math.max(S.w, S.h, 8),
+      L = this.studioL || big * 3;
+    if (key === 'overview') {
+      // after AeroBIM fitCamera: from the upper corner, the whole site in view
+      this.eye = null;
+      this.th = -0.65;
+      this.ph = 0.47;
+      this.rad = L * 1.25;
+    } else if (key === 'top') {
+      this.eye = null;
+      this.th = 0;
+      this.ph = 1.4;
+      this.rad = L * 1.35;
+    } else if (key === 'eye')
+      this.eye = { y: -S.h / 2 + 1.6, z: this.studioL ? Math.max(big * 2.2, L * 0.3) : big * 0.9 + 5 };
     else {
       this.eye = null;
       if (key === 'front') {
@@ -301,13 +325,19 @@ export class Viewport3D {
         add(new THREE.BoxGeometry(w, h, 15), { color: 0xaab2bd, roughness: 0.9 }, x, -S.h / 2 + h / 2, d + 7.5, true);
     });
     add(new THREE.BoxGeometry(S.w, S.h, S.fd), { color: 0xbab4a6 }, 0, 0, -0.6 - S.fd / 2);
-    const gr = new THREE.Mesh(this.geo(new THREE.PlaneGeometry(260, 260)), this.mat({ color: 0x7b8b72 }));
+    // studio: a dark ground the size of the far clip, so the coloured CFD plane reads against it
+    const gs = this.studioL ? Math.max(260, this.studioL * 6) : 260,
+      gr = new THREE.Mesh(
+        this.geo(new THREE.PlaneGeometry(gs, gs)),
+        this.mat({ color: this.studioL ? 0x1c2630 : 0x7b8b72 }),
+      );
     gr.rotation.x = -Math.PI / 2;
     gr.position.y = -S.h / 2 - 0.01;
     gr.receiveShadow = true;
     grp.add(gr);
     const wr = (S.wd - S.az) * R;
-    if (kd === 'wind') {
+    // the analytic wind arrows; the studio shows the solver's particles and streamlines instead
+    if (kd === 'wind' && !this.studioL) {
       const f = new THREE.Vector3(-Math.sin(wr), 0, Math.cos(wr)),
         d = f.clone().negate();
       for (let a = 0; a < 7; a++)
@@ -320,7 +350,7 @@ export class Viewport3D {
           grp.add(new THREE.ArrowHelper(d.clone(), o, L, 0x1d6fb8, L * 0.3, L * 0.15));
         }
     }
-    this.rad = Math.max(S.w, S.h) * (kd === 'wind' ? 2.4 : 1.9) * (S.c1h > 0 || S.c2h > 0 ? 1.4 : 1);
+    if (!this.studioL) this.rad = Math.max(S.w, S.h) * (kd === 'wind' ? 2.4 : 1.9) * (S.c1h > 0 || S.c2h > 0 ? 1.4 : 1);
     this.placeSun(ctx);
     const s = this.sun.shadow.camera as THREE.OrthographicCamera,
       e = Math.max(S.w, S.h, 60) * 1.3;
@@ -351,7 +381,9 @@ export class Viewport3D {
       planes.forEach((pl) => pl.applyMatrix4(this.grp.matrixWorld));
     }
     this.flow.position.set(this.grp.position.x, this.grp.position.y - S.h / 2, this.grp.position.z);
-    this.sc.background = new THREE.Color(skyColorHex(SUN.al));
+    this.deco.position.copy(this.flow.position);
+    if (this.studioL) this.decorate(ctx);
+    this.sc.background = new THREE.Color(this.studioL ? STUDIO_BG : skyColorHex(SUN.al));
     this.render();
   }
 
@@ -485,7 +517,8 @@ export class Viewport3D {
     if (this.dead) return;
     this.placeSun(ctx);
     if (this.kin) this.kin.forEach(({ m, q }) => (m.rotation.x = -q.cur! * R));
-    this.sc.background = new THREE.Color(skyColorHex(ctx.SUN.al));
+    if (this.studioL) this.placeSunBall(ctx);
+    this.sc.background = new THREE.Color(this.studioL ? STUDIO_BG : skyColorHex(ctx.SUN.al));
     this.render();
   }
 
@@ -877,6 +910,168 @@ export class Viewport3D {
   }
 
   /** PNG of the current view (the drawing buffer is read right after rendering). */
+  /**
+   * v4 wind & heat studio: dark scene, the whole CFD domain (side L, m) in reach of the camera, a compass on the ground
+   * and the sun path of the design day overhead. null closes it.
+   */
+  setStudio(L: number | null, ctx: Ctx): void {
+    const open = !!L && L > 0,
+      first = open && !this.studioL;
+    // nothing to do when it stays closed, or stays open on the same domain
+    if ((!open && !this.studioL) || (open && L === this.studioL)) return;
+    this.studioL = open ? L! : 0;
+    this.maxRad = open ? Math.max(120, L! * 3) : 120;
+    this.cam.far = open ? Math.max(500, L! * 10) : 500;
+    this.cam.updateProjectionMatrix();
+    this.clearDeco();
+    if (this.last) this.update(this.last.ctx, this.last.kd);
+    else if (open) this.decorate(ctx);
+    if (first) this.preset('overview', ctx.S);
+    else if (!open) this.preset('oblique', ctx.S);
+    this.sc.background = new THREE.Color(open ? STUDIO_BG : skyColorHex(ctx.SUN.al));
+    this.render();
+  }
+
+  private clearDeco(): void {
+    this.deco.traverse((o) => {
+      const m = o as THREE.Mesh;
+      m.geometry?.dispose();
+      const mt = m.material as THREE.Material | THREE.Material[] | undefined;
+      (Array.isArray(mt) ? mt : mt ? [mt] : []).forEach((x) => {
+        (x as THREE.SpriteMaterial).map?.dispose();
+        x.dispose();
+      });
+    });
+    while (this.deco.children.length) this.deco.remove(this.deco.children[0]);
+  }
+
+  /** Unit vector (viewport x, z) of a compass bearing: the facade (+z) faces S.az. */
+  private bearing(S: Ctx['S'], deg: number): [number, number] {
+    const a = (S.az - deg) * R;
+    return [Math.sin(a), Math.cos(a)];
+  }
+
+  private decorate(ctx: Ctx): void {
+    this.clearDeco();
+    const S = ctx.S,
+      L = this.studioL,
+      rC = L * 0.5,
+      ring: number[] = [];
+    for (let i = 0; i <= 96; i++) {
+      const a = (i / 96) * Math.PI * 2;
+      ring.push(Math.sin(a) * rC, 0.05, Math.cos(a) * rC);
+    }
+    const line = (pts: number[], color: number, opacity = 1) => {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+      const l = new THREE.Line(g, new THREE.LineBasicMaterial({ color, transparent: opacity < 1, opacity }));
+      this.deco.add(l);
+    };
+    line(ring, 0x8a99a8, 0.8);
+    (
+      [
+        ['N', 0],
+        ['E', 90],
+        ['S', 180],
+        ['W', 270],
+      ] as const
+    ).forEach(([t, deg]) => {
+      const [x, z] = this.bearing(S, deg),
+        cv = document.createElement('canvas');
+      cv.width = cv.height = 128;
+      const g = cv.getContext('2d')!;
+      g.fillStyle = t === 'N' ? '#ffd166' : '#ffffff';
+      g.font = '700 96px Inter, system-ui, sans-serif';
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      g.fillText(t, 64, 70);
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(cv), depthTest: false }));
+      sp.scale.setScalar(L * 0.06);
+      sp.position.set(x * rC * 1.1, L * 0.02, z * rC * 1.1);
+      this.deco.add(sp);
+    });
+    // sun path of the design day (bright) and of both solstices (faint)
+    const rS = L * 0.42,
+      doy = S.doy ?? DESIGN_DAYS[S.mon][1],
+      arc = (d: number) => {
+        const pts: number[] = [];
+        for (let h = 4; h <= 20; h += 0.25) {
+          const p = sunPos(S.lat, d, h);
+          if (p.al <= 0) continue;
+          const [x, z] = this.bearing(S, p.az / R);
+          pts.push(x * Math.cos(p.al) * rS, Math.sin(p.al) * rS, z * Math.cos(p.al) * rS);
+        }
+        return pts;
+      };
+    [172, 355].forEach((d) => {
+      const pts = arc(d);
+      if (pts.length > 5) line(pts, 0x9c7f3a, 0.55);
+    });
+    const day = arc(doy);
+    if (day.length > 5) line(day, 0xf2c14e);
+    const ball = new THREE.Mesh(
+      new THREE.SphereGeometry(L * 0.014, 20, 14),
+      new THREE.MeshBasicMaterial({ color: 0xffd34d }),
+    );
+    ball.name = 'sun';
+    this.deco.add(ball);
+    this.placeSunBall(ctx);
+  }
+
+  /** Show (or remove, with null) the hours of direct sun on the ground, coloured with `lut` from 0 to the day length. */
+  setSunHours(r: SunHours | null, lut: Uint8Array | null = null): void {
+    if (this.sunPlane) {
+      this.sc.remove(this.sunPlane);
+      this.sunPlane.geometry.dispose();
+      const m = this.sunPlane.material as THREE.MeshBasicMaterial;
+      m.map?.dispose();
+      m.dispose();
+      this.sunPlane = null;
+    }
+    if (r && lut) {
+      const cv = document.createElement('canvas');
+      cv.width = cv.height = r.n;
+      const g = cv.getContext('2d')!,
+        img = g.createImageData(r.n, r.n);
+      for (let j = 0; j < r.n; j++)
+        for (let i = 0; i < r.n; i++) {
+          const v = r.hours[i + r.n * j],
+            o = (i + r.n * j) * 4;
+          if (v < 0) continue;
+          const t = (Math.max(0, Math.min(1, v / Math.max(r.maxH, 1e-9))) * 255) | 0;
+          img.data.set([lut[t * 3], lut[t * 3 + 1], lut[t * 3 + 2], 235], o);
+        }
+      g.putImageData(img, 0, 0);
+      const tex = new THREE.CanvasTexture(cv);
+      tex.magFilter = THREE.NearestFilter;
+      const L = r.n * r.cell,
+        m = new THREE.Mesh(
+          new THREE.PlaneGeometry(L, L),
+          new THREE.MeshBasicMaterial({ map: tex, transparent: true, side: THREE.DoubleSide, depthWrite: false }),
+        );
+      // plan (x, y) → viewport (x, z); texture row 0 is plan y0, i.e. the far (−z) edge after the rotation
+      m.rotation.x = -Math.PI / 2;
+      m.position.set(
+        this.flow.position.x + r.x0 + L / 2,
+        this.flow.position.y + 0.04,
+        this.flow.position.z + r.y0 + L / 2,
+      );
+      this.sc.add(m);
+      this.sunPlane = m;
+    }
+    this.render();
+  }
+
+  private placeSunBall(ctx: Ctx): void {
+    const b = this.deco.getObjectByName('sun');
+    if (!b) return;
+    const p = ctx.SUN,
+      rS = this.studioL * 0.42,
+      [x, z] = this.bearing(ctx.S, p.az / R);
+    b.visible = p.al > 0;
+    b.position.set(x * Math.cos(p.al) * rS, Math.sin(p.al) * rS, z * Math.cos(p.al) * rS);
+  }
+
   snapshot(): string | null {
     if (this.dead) return null;
     this.render();

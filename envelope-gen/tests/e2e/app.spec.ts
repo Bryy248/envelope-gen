@@ -597,3 +597,75 @@ test('savings in rupiah has a single PLN tariff field that also drives the detai
   await tariff.blur();
   await expect(page.getByText(/Rp 2,000\/kWh/)).toBeVisible();
 });
+
+test('a new project takes the wind of its design month, and the source can be changed', async ({ page }) => {
+  await enter(page);
+  await page.locator('#g-wind > summary').click();
+  const src = page.getByLabel('Wind source');
+  await expect(src).toHaveValue('month');
+  const note = page.locator('#g-wind [role=status]');
+  await expect(note).toContainText(/Typical monsoon for \w{3} \(estimate/);
+  await src.selectOption('year');
+  await expect(note).toContainText('Prevailing over the year from latitude');
+  await page.getByLabel(/^Wind from/).fill('200');
+  await expect(src).toHaveValue('manual');
+  await expect(note).toContainText('Manual: wind from 200°');
+});
+
+test('the wind & heat studio opens full width with the conditions, solver status and a time bar', async ({ page }) => {
+  await enter(page);
+  await page.getByRole('group', { name: 'Dimension' }).getByRole('button', { name: '3D', exact: true }).click();
+  await page.getByRole('group', { name: 'Overlay' }).getByRole('button', { name: 'Wind', exact: true }).click();
+  await page.getByRole('button', { name: 'Open wind & heat studio' }).click();
+  await expect(page.locator('.wind-studio')).toBeVisible();
+  // the 2D elevation makes room for the studio
+  await expect(page.locator('.wind-studio canvas[role=img]')).toHaveCount(0);
+  const title = page.locator('.studio-title');
+  await expect(title).toContainText('Wind speed, 1.2 m plane');
+  await expect(title).toContainText(/from \d+° \(design month\)/);
+  await expect(page.locator('.studio-hud')).toContainText(/Iterations [\d,]+/, { timeout: 30_000 });
+  await page.getByLabel('Date', { exact: true }).fill('357');
+  await expect(title).toContainText('23 Dec');
+  await expect(page.locator('.studio-time')).toContainText(/Sun [\d.]+° above the horizon/);
+  await page.getByRole('button', { name: 'Close studio' }).click();
+  await expect(page.locator('.wind-studio')).toHaveCount(0);
+});
+
+test('the studio plan reads values under the pointer and the section asks for the 3D solver', async ({ page }) => {
+  await enter(page);
+  await page.getByRole('group', { name: 'Dimension' }).getByRole('button', { name: '3D', exact: true }).click();
+  await page.getByRole('group', { name: 'Overlay' }).getByRole('button', { name: 'Wind', exact: true }).click();
+  await page.getByRole('button', { name: 'Open wind & heat studio' }).click();
+  await expect(page.locator('.studio-hud')).toContainText(/Iterations/, { timeout: 30_000 });
+  const views = page.getByRole('group', { name: 'Studio view' });
+  await views.getByRole('button', { name: 'Plan' }).click();
+  const plan = page.getByRole('img', { name: /Plan at 1\.2 m.*Wind speed from/ });
+  await expect(plan).toBeVisible();
+  const b = (await plan.boundingBox())!;
+  // square domain, so the plan keeps its aspect ratio
+  expect(Math.abs(b.width - b.height)).toBeLessThan(4);
+  await page.mouse.move(b.x + b.width * 0.1, b.y + b.height * 0.1);
+  await expect(page.locator('.studio-tip')).toHaveText(/[\d.]+ m\/s/);
+  await views.getByRole('button', { name: 'Section' }).click();
+  await expect(page.getByText('Sections need the 3D volume solver.')).toBeVisible();
+  await expect(page.locator('.studio-title')).toContainText('vertical section');
+  await page.getByLabel('Arrows').check();
+  await views.getByRole('button', { name: '3D perspective' }).click();
+  await expect(page.locator('.studio-overlay')).toHaveCount(0);
+});
+
+test('the studio sun path shows the diagram and sun hours, and the view saves as an image', async ({ page }) => {
+  await enter(page);
+  await page.getByRole('group', { name: 'Dimension' }).getByRole('button', { name: '3D', exact: true }).click();
+  await page.getByRole('group', { name: 'Overlay' }).getByRole('button', { name: 'Heat', exact: true }).click();
+  await page.getByRole('button', { name: 'Open wind & heat studio' }).click();
+  await page.getByRole('group', { name: 'Studio view' }).getByRole('button', { name: 'Sun path' }).click();
+  await expect(page.locator('.studio-title')).toContainText('Hours of direct sun on the ground');
+  await expect(page.getByRole('img', { name: /Sun path diagram for \d+ \w{3}/ })).toBeVisible();
+  await expect(page.locator('.sd-facts')).toContainText(/Day length\s*1[0-3]\.\d h/);
+  const [dl] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByRole('button', { name: 'Save image' }).click(),
+  ]);
+  expect(dl.suggestedFilename()).toMatch(/-heat-sun\.png$/);
+});

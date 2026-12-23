@@ -408,7 +408,7 @@ export function SunAndSection() {
           label="Design day"
           items={DESIGN_DAYS.map((d, i) => [i, d[0]] as const)}
           value={S.mon}
-          onChange={(i) => change({ mon: i })}
+          onChange={(i) => change({ mon: i, doy: undefined })}
         />
         <div style={{ marginTop: 12 }}>
           <Slider def={HOUR} />

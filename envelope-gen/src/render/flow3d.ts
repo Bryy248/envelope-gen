@@ -11,6 +11,10 @@ export interface FlowOptions {
   cvd: boolean;
   particles: boolean;
   streams: boolean;
+  /** v4: arrows on the analysis plane */
+  arrows?: boolean;
+  /** v4: 3D streamlines from the solver (3D volume mode); they replace the plane streamlines */
+  streams3d?: { pos: Float32Array; spd: Float32Array } | null;
   /** wind direction in the plan (unit), to seed streamlines upstream */
   wdx: number;
   wdy: number;
@@ -33,6 +37,9 @@ export class FlowLayer {
   private secMesh: THREE.Mesh;
   private trails: THREE.LineSegments;
   private streams: THREE.LineSegments;
+  private streams3d: THREE.LineSegments;
+  private arrows: THREE.LineSegments;
+  private last3d: FlowOptions['streams3d'] = null;
   private opt: FlowOptions | null = null;
   range: FlowRange = { lo: 0, hi: 1 };
   private rangeInit = false;
@@ -94,7 +101,17 @@ export class FlowLayer {
       new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.9, depthWrite: false }),
     );
     this.streams.frustumCulled = false;
-    v.flow.add(this.planMesh, this.secMesh, this.trails, this.streams);
+    this.streams3d = new THREE.LineSegments(
+      new THREE.BufferGeometry(),
+      new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.95 }),
+    );
+    this.streams3d.frustumCulled = false;
+    this.arrows = new THREE.LineSegments(
+      new THREE.BufferGeometry(),
+      new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.95, depthWrite: false }),
+    );
+    this.arrows.frustumCulled = false;
+    v.flow.add(this.planMesh, this.secMesh, this.trails, this.streams, this.streams3d, this.arrows);
     this.planMesh.visible = this.secMesh.visible = false;
   }
 
@@ -129,10 +146,16 @@ export class FlowLayer {
       }
       this.secMesh.visible = true;
     } else this.secMesh.visible = false;
-    this.streams.visible = opt.streams;
+    const vol = !!(opt.streams && opt.streams3d);
+    this.streams.visible = opt.streams && !vol;
+    this.streams3d.visible = vol;
+    if (vol && (opt.streams3d !== this.last3d || fieldChanged)) this.build3d(opt.streams3d!);
+    this.last3d = opt.streams3d ?? null;
+    this.arrows.visible = !!opt.arrows;
+    if (opt.arrows) this.buildArrows();
     this.trails.visible = opt.particles && !this.reduce;
     const now = performance.now();
-    if (opt.streams && (geomChanged || now - this.lastStreams > 1000)) {
+    if (opt.streams && !vol && (geomChanged || now - this.lastStreams > 1000)) {
       this.lastStreams = now;
       this.buildStreams();
     }
@@ -277,6 +300,71 @@ export class FlowLayer {
     this.streams.geometry = g;
   }
 
+  /** 3D streamlines: plan (x, y, height) → viewport (x, height, y), coloured by speed. */
+  private build3d(s: { pos: Float32Array; spd: Float32Array }): void {
+    const opt = this.opt!,
+      lut = lutFor('speed', opt.cvd),
+      pos = new Float32Array(s.pos.length),
+      col = new Float32Array(s.pos.length);
+    for (let i = 0, v = 0; i < s.pos.length; i += 3, v++) {
+      pos[i] = s.pos[i];
+      pos[i + 1] = s.pos[i + 2];
+      pos[i + 2] = s.pos[i + 1];
+      const [r, g, b] = opt.field === 'speed' ? this.colour(s.spd[v], lut) : [1, 1, 1];
+      col[i] = r;
+      col[i + 1] = g;
+      col[i + 2] = b;
+    }
+    this.streams3d.geometry.dispose();
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    this.streams3d.geometry = g;
+  }
+
+  /** Arrows on a regular grid of the analysis plane: length and colour follow the local wind speed. */
+  private buildArrows(): void {
+    const s = this.plan!,
+      opt = this.opt!,
+      L = s.w * s.dx,
+      n = 26,
+      step = L / n,
+      z = s.z + 0.12,
+      lut = lutFor('speed', opt.cvd),
+      pos: number[] = [],
+      col: number[] = [];
+    for (let a = 0; a < n; a++)
+      for (let b = 0; b < n; b++) {
+        const x = s.x0 + (a + 0.5) * step,
+          y = s.y0 + (b + 0.5) * step,
+          v = this.vel(x, y);
+        if (!v) continue;
+        const sp = Math.hypot(v[0], v[1]);
+        if (sp < this.vref * 0.02) continue;
+        const len = step * 0.85 * clamp(sp / this.vref, 0.25, 1.3),
+          ux = v[0] / sp,
+          uy = v[1] / sp,
+          x0 = x - (ux * len) / 2,
+          y0 = y - (uy * len) / 2,
+          x1 = x + (ux * len) / 2,
+          y1 = y + (uy * len) / 2,
+          hl = len * 0.35,
+          // arrowhead: two short strokes back from the tip, ±28°
+          c = Math.cos(0.49),
+          sn = Math.sin(0.49),
+          [r, g, bl] = opt.field === 'speed' ? this.colour(sp, lut) : [1, 1, 1];
+        pos.push(x0, z, y0, x1, z, y1);
+        pos.push(x1, z, y1, x1 - (ux * c - uy * sn) * hl, z, y1 - (uy * c + ux * sn) * hl);
+        pos.push(x1, z, y1, x1 - (ux * c + uy * sn) * hl, z, y1 - (uy * c - ux * sn) * hl);
+        for (let k = 0; k < 6; k++) col.push(r, g, bl);
+      }
+    this.arrows.geometry.dispose();
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    this.arrows.geometry = g;
+  }
+
   private spawn(i: number): void {
     const s = this.plan!,
       P = this.P!,
@@ -384,13 +472,15 @@ export class FlowLayer {
     this.raf = 0;
     this.plan = null;
     this.planMesh.visible = this.secMesh.visible = this.trails.visible = this.streams.visible = false;
+    this.streams3d.visible = this.arrows.visible = false;
+    this.last3d = null;
     this.v.render();
   }
 
   dispose(): void {
     if (this.raf) cancelAnimationFrame(this.raf);
     this.raf = 0;
-    for (const o of [this.planMesh, this.secMesh, this.trails, this.streams]) {
+    for (const o of [this.planMesh, this.secMesh, this.trails, this.streams, this.streams3d, this.arrows]) {
       this.v.flow.remove(o);
       o.geometry.dispose();
       (o.material as THREE.Material).dispose();

@@ -2,6 +2,9 @@ import {
   Brush,
   Eraser,
   Grid3x3,
+  ImageDown,
+  Maximize2,
+  Minimize2,
   MousePointer2,
   Plus,
   Redo2,
@@ -10,7 +13,11 @@ import {
   Undo2,
   X,
 } from 'lucide-react';
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { designDoy } from '../../core/climate/windSource';
+import { sunHours } from '../../core/climate/sunHours';
+import { lutFor } from '../../render/colormap';
+import { FlowSliceView } from './FlowSliceView';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Check, PillTabs } from '../../components/ui';
 import { sunPos } from '../../core/climate/sun';
 import { DESIGN_DAYS, MOTIFS, ORIENTATIONS } from '../../core/data/tables';
@@ -18,15 +25,26 @@ import { kinPose } from '../../core/geometry/facade';
 import { cellAt } from '../../core/geometry/typology';
 import { GLARE_CATS, LAYERS, OK_COLOR, WORST_COLORS, WORST_INFO, type LayerKey } from '../../core/physics/layers';
 import { heatCol, runoffCol } from '../../core/physics/wind';
-import { applySelection, brushCell, change, ovPush, ovRedo, ovUndo, record, saveVariant } from '../../state/actions';
+import {
+  applySelection,
+  brushCell,
+  change,
+  exportBase,
+  ovPush,
+  ovRedo,
+  ovUndo,
+  record,
+  saveVariant,
+} from '../../state/actions';
 import { engine } from '../../state/engine';
 import { useDesign, useHistory, useResult, useUi } from '../../state/stores';
 import { ALL_MODES, makeView, viewDim, viewMode, type OverlayMode } from '../../state/view';
 import { drawElevation, type ElevationView } from '../../render/elevation2d';
 import { Viewport3D, webglAvailable, type CameraPreset } from '../../render/viewport3d';
 import { FlowLayer } from '../../render/flow3d';
-import { currentKey, useCfd } from '../../state/cfd';
+import { currentInput, currentKey, setCfdPrefs, useCfd } from '../../state/cfd';
 import { CfdPanel, FlowLegend } from './CfdPanel';
+import { saveStudioImage, StudioHud, StudioTimeBar, StudioTitle, SunDiagram, SunHoursLegend } from './WindStudio';
 
 const LEG: Partial<Record<OverlayMode, string>> = {
   heat: 'Heat map: blue = low absorbed solar load, red = high. Higher albedo cools solid areas.',
@@ -66,8 +84,8 @@ export function Viewport() {
   const dim = viewDim(S.view),
     kind = viewMode(S.view),
     split = S.split;
-  const show2d = split || dim === '2d',
-    show3d = split || dim === '3d';
+  const show3d = split || dim === '3d';
+  const studioWanted = useUi((s) => s.studio);
   const wrap2 = useRef<HTMLDivElement>(null);
   const cv = useRef<HTMLCanvasElement>(null);
   const host3 = useRef<HTMLDivElement>(null);
@@ -78,11 +96,31 @@ export function Viewport() {
   // lazy: probing creates a WebGL context, which must not happen on every render
   const [glOk] = useState(() => typeof document !== 'undefined' && webglAvailable());
   const gl = useRef(glOk);
+  // v4: the wind & heat studio takes the full width (no 2D elevation next to it)
+  const studio = studioWanted && show3d && glOk && (kind === 'wind' || kind === 'heat');
+  const show2d = (split || dim === '2d') && !studio;
   const flow = useRef<FlowLayer | null>(null);
   const cfd = useCfd();
   const cfdLayer = show3d && gl.current && (kind === 'wind' || kind === 'heat') ? kind : null;
   const cfdField = cfdLayer === 'heat' ? cfd.field.heat : cfd.field.wind;
   const [flowRange, setFlowRange] = useState<{ lo: number; hi: number } | null>(null);
+  const [stab, setStab] = useState<'3d' | 'plan' | 'section' | 'sun'>('3d');
+  const sunLut = lutFor('temp', cfd.cvd);
+  // v4 Sun path tab: hours of direct sun on the ground of the CFD domain for the design day
+  const doyNow = designDoy(S);
+  const sunH = useMemo(() => {
+    if (!studio || stab !== 'sun') return null;
+    const I = currentInput();
+    return I ? sunHours(I, S.lat, doyNow, S.az) : null;
+    // rev: the massing and context changed
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [studio, stab, rev, S.lat, S.az, doyNow]);
+  useEffect(() => {
+    const v = v3.current;
+    if (!v) return;
+    v.flow.visible = stab !== 'sun' || !studio;
+    v.setSunHours(studio && stab === 'sun' ? sunH : null, sunLut);
+  }, [sunH, stab, studio, sunLut]);
 
   useLayoutEffect(() => {
     const el = wrap2.current;
@@ -134,6 +172,12 @@ export function Viewport() {
     }
   }, [show3d]);
 
+  // v4 studio: dark scene, compass and sun path, camera over the whole CFD domain
+  const domainL = cfd.frame ? cfd.frame.grid.nx * cfd.frame.grid.dx : null;
+  useEffect(() => {
+    v3.current?.setStudio(studio ? (domainL ?? 96) : null, engine);
+  }, [studio, domainL, show3d]);
+
   // CFD preview: run while the 3D Wind or Heat layer is shown, draw each streamed frame
   useEffect(() => {
     useCfd.getState().set({ overlay: cfdLayer });
@@ -150,11 +194,13 @@ export function Viewport() {
       cvd: cfd.cvd,
       particles: cfd.particles,
       streams: cfd.streams,
+      arrows: cfd.arrows,
+      streams3d: cfd.frame.streams3d,
       wdx: Math.sin((S.wd - S.az) * (Math.PI / 180)),
       wdy: -Math.cos((S.wd - S.az) * (Math.PI / 180)),
     });
     setFlowRange({ ...flow.current.range });
-  }, [cfdLayer, cfd.frame, cfdField, cfd.cvd, cfd.particles, cfd.streams, S.wd, S.az]);
+  }, [cfdLayer, cfd.frame, cfdField, cfd.cvd, cfd.particles, cfd.streams, cfd.arrows, S.wd, S.az]);
 
   // kinetic day animation (legacy `kinPlay`): poses blades without a full recompute
   useEffect(() => {
@@ -171,7 +217,7 @@ export function Viewport() {
         last = ts;
         const s = engine.S;
         s.hr = s.hr >= 18 ? 6 : s.hr + 0.08;
-        engine.SUN = sunPos(s.lat, DESIGN_DAYS[s.mon][1], s.hr);
+        engine.SUN = sunPos(s.lat, s.doy ?? DESIGN_DAYS[s.mon][1], s.hr);
         if (engine.B && engine.B.kin) {
           kinPose(engine, engine.B, true);
           if (cv.current && view.current)
@@ -203,7 +249,7 @@ export function Viewport() {
         h = 6;
         mon = (mon + 1) % DESIGN_DAYS.length;
       }
-      useDesign.getState().set({ hr: Math.round(h * 100) / 100, mon });
+      useDesign.getState().set({ hr: Math.round(h * 100) / 100, mon, doy: undefined });
     }, 120);
     return () => clearInterval(t);
   }, [timeline]);
@@ -287,7 +333,7 @@ export function Viewport() {
     </button>
   );
   return (
-    <section className="viewport" id="viewport" aria-label="Model viewport">
+    <section className={'viewport' + (studio ? ' wind-studio' : '')} id="viewport" aria-label="Model viewport">
       <div className="view-bar">
         <PillTabs
           label="Dimension"
@@ -312,7 +358,7 @@ export function Viewport() {
       <p className="note" style={{ margin: 0 }}>
         {legend}
       </p>
-      <div className={split ? 'split' : ''}>
+      <div className={split && !studio ? 'split' : ''}>
         {show2d && (
           <div>
             <div className="row" style={{ marginBottom: 8 }}>
@@ -402,19 +448,75 @@ export function Viewport() {
         )}
         {show3d && (
           <div>
+            {studio && (
+              <PillTabs
+                small
+                label="Studio view"
+                items={[
+                  ['3d', '3D perspective'],
+                  ['plan', 'Plan'],
+                  ['section', 'Section'],
+                  ['sun', 'Sun path'],
+                ]}
+                value={stab}
+                onChange={setStab}
+              />
+            )}
             <div className="row" style={{ marginBottom: 8 }}>
-              {(
-                [
-                  ['front', 'Front'],
-                  ['oblique', 'Oblique'],
-                  ['bird', "Bird's eye"],
-                  ['eye', 'Eye-level'],
-                ] as [CameraPreset, string][]
+              {(studio
+                ? ([
+                    ['overview', 'Overview'],
+                    ['eye', 'Eye-level'],
+                    ['top', 'Top'],
+                    ['front', 'Facade'],
+                  ] as [CameraPreset, string][])
+                : ([
+                    ['front', 'Front'],
+                    ['oblique', 'Oblique'],
+                    ['bird', "Bird's eye"],
+                    ['eye', 'Eye-level'],
+                  ] as [CameraPreset, string][])
               ).map(([k, l]) => (
                 <button key={k} type="button" className="btn small" onClick={() => v3.current?.preset(k, engine.S)}>
                   {l}
                 </button>
               ))}
+              {studio && (
+                <button
+                  type="button"
+                  className="btn small"
+                  style={{ marginLeft: 'auto' }}
+                  onClick={() => {
+                    const t = document.querySelector('.studio-title');
+                    saveStudioImage(
+                      stab === 'plan' || stab === 'section'
+                        ? document.querySelector<HTMLCanvasElement>('.studio-slice canvas')
+                        : (v3.current?.snapshot() ?? null),
+                      t?.querySelector('b')?.textContent ?? 'Wind & heat studio',
+                      t?.querySelector('span')?.textContent ?? '',
+                      `${exportBase()}-${cfdLayer}-${stab}.png`,
+                    );
+                  }}
+                >
+                  <ImageDown size={16} strokeWidth={1.5} aria-hidden /> Save image
+                </button>
+              )}
+              {cfdLayer && (
+                <button
+                  type="button"
+                  className={'btn small' + (studio ? '' : ' primary')}
+                  style={studio ? undefined : { marginLeft: 'auto' }}
+                  aria-pressed={studio}
+                  onClick={() => useUi.getState().set({ studio: !studio })}
+                >
+                  {studio ? (
+                    <Minimize2 size={16} strokeWidth={1.5} aria-hidden />
+                  ) : (
+                    <Maximize2 size={16} strokeWidth={1.5} aria-hidden />
+                  )}{' '}
+                  {studio ? 'Close studio' : 'Open wind & heat studio'}
+                </button>
+              )}
             </div>
             {gl.current ? (
               <div
@@ -435,7 +537,72 @@ export function Viewport() {
                   e.preventDefault();
                 }}
               >
-                {cfdLayer && flowRange ? (
+                {studio && cfdLayer && stab === 'sun' && sunH && <SunDiagram hours={sunH} />}
+                {studio && cfdLayer && stab !== '3d' && stab !== 'sun' && (
+                  <div className="studio-overlay">
+                    {!cfd.frame || !flowRange ? (
+                      <p className="studio-empty">Waiting for the solver…</p>
+                    ) : stab === 'plan' ? (
+                      <FlowSliceView
+                        slice={cfd.frame.plan}
+                        field={cfdField}
+                        cvd={cfd.cvd}
+                        lo={flowRange.lo}
+                        hi={flowRange.hi}
+                        north={Math.PI - S.az * (Math.PI / 180)}
+                        caption={`Plan at ${cfd.zs.toFixed(1)} m, facade at the bottom`}
+                      />
+                    ) : cfd.mode !== '3d' ? (
+                      <div className="studio-empty">
+                        <p>Sections need the 3D volume solver.</p>
+                        <button type="button" className="btn small" onClick={() => setCfdPrefs({ mode: '3d' })}>
+                          Switch to 3D volume
+                        </button>
+                      </div>
+                    ) : !cfd.frame.section ? (
+                      <div className="studio-empty">
+                        <p>Choose where to cut.</p>
+                        <button
+                          type="button"
+                          className="btn small"
+                          onClick={() => useCfd.getState().set({ section: { axis: 'y', pos: 0 } })}
+                        >
+                          Cut across the facade
+                        </button>
+                      </div>
+                    ) : (
+                      <FlowSliceView
+                        slice={cfd.frame.section}
+                        field={cfdField}
+                        cvd={cfd.cvd}
+                        lo={flowRange.lo}
+                        hi={flowRange.hi}
+                        caption={
+                          cfd.frame.section.axis === 'x'
+                            ? 'Section along the facade, ground at the bottom'
+                            : 'Section across the facade (facade on the right), ground at the bottom'
+                        }
+                      />
+                    )}
+                  </div>
+                )}
+                {studio && cfdLayer && (
+                  <>
+                    <StudioTitle
+                      field={cfdField}
+                      zs={cfd.zs}
+                      view={stab === 'section' ? 'section' : stab === 'sun' ? 'sun' : 'plane'}
+                    />
+                    <StudioHud
+                      frame={cfd.frame}
+                      paused={cfd.paused}
+                      capped={!!cfd.kpi?.capped && cfd.kpiKey === currentKey()}
+                    />
+                  </>
+                )}
+                {studio && stab === 'sun' && sunH ? (
+                  <SunHoursLegend maxH={sunH.maxH} lut={sunLut} />
+                ) : cfdLayer && flowRange ? (
                   <FlowLegend field={cfdField} cvd={cfd.cvd} lo={flowRange.lo} hi={flowRange.hi} />
                 ) : (
                   scale && <ScalePill {...scale} />
@@ -449,6 +616,7 @@ export function Viewport() {
                 ? '3D · ' + (kind === 'plain' ? 'Plain' : kind + ' map')
                 : 'Drag to orbit, scroll to zoom. Shadows follow the design sun.'}
             </p>
+            {studio && <StudioTimeBar v3={v3.current} />}
             {cfdLayer && <CfdPanel layer={cfdLayer} />}
           </div>
         )}

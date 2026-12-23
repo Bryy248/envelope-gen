@@ -14,6 +14,15 @@ import {
   Thermometer,
   Wind,
 } from 'lucide-react';
+import {
+  designDoy,
+  doyLabel,
+  MONTHS,
+  monthOfDoy,
+  pickWind,
+  windRose,
+  type WindSource,
+} from '../../core/climate/windSource';
 import { IfcImport } from './IfcImport';
 import { ALL_CITIES, CITY_SOURCE, cityIndex } from '../../core/data/cities';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
@@ -33,6 +42,7 @@ import {
   ORIENTATIONS,
   ORIENTATION_KEYS,
 } from '../../core/data/tables';
+import type { EpwData } from '../../core/types';
 import { glazingOf } from '../../core/physics/building';
 import {
   applyOsmPreset,
@@ -877,16 +887,31 @@ function MaterialGroup() {
 function WindGroup() {
   const S = useDesign((s) => s.params);
   const M = useResult((s) => s.M);
+  const src = S.wauto ? (S.wsrc ?? 'year') : 'manual';
+  const pick = S.wauto ? pickWind(S) : null;
+  const month = monthOfDoy(designDoy(S));
   return (
     <Group title="Wind" icon={ic(Wind)} id="g-wind">
+      <Select<WindSource | 'manual'>
+        label="Wind source"
+        value={src}
+        options={[
+          ['month', 'Design month (weather file or monsoon)'],
+          ['hour', S.epw ? 'Design hour (weather file)' : 'Design hour (needs a weather file)'],
+          ['year', 'Year-round prevailing'],
+          ['manual', 'Manual (sliders)'],
+        ]}
+        onChange={(v) => change(v === 'manual' ? { wauto: false } : { wauto: true, wsrc: v })}
+      />
       <Sliders defs={SL.WIND} />
-      <button type="button" className="btn small" onClick={() => change({ wauto: true })}>
-        Auto from location
-      </button>
+      <p className="note" role="status">
+        {pick ? pick.label : `Manual: wind from ${S.wd}° at ${S.ws} m/s.`} The CFD preview and the wind & heat views use
+        this wind; the design date ({doyLabel(designDoy(S))}) sets the month.
+      </p>
+      {S.epw && <WindRose epw={S.epw} month={month} wd={S.wd} />}
       {M && (
         <p className="note">
-          {S.wauto ? 'Auto from latitude' : 'Manual'}: wind from {S.wd}° at {S.ws} m/s. Cp {M.Cp.toFixed(2)} (
-          {M.Cp > 0 ? 'windward' : 'leeward / suction'}), through-screen {M.vt.toFixed(1)} m/s.
+          Cp {M.Cp.toFixed(2)} ({M.Cp > 0 ? 'windward' : 'leeward / suction'}), through-screen {M.vt.toFixed(1)} m/s.
         </p>
       )}
       <p className="note">
@@ -940,5 +965,55 @@ function CitySearch() {
         ))}
       </datalist>
     </div>
+  );
+}
+
+/** 16-sector wind rose of the design month from the weather file; the line marks the wind the design uses. */
+function WindRose({ epw, month, wd }: { epw: EpwData; month: number; wd: number }) {
+  const r = windRose(epw, month),
+    mx = Math.max(...r.share, 1e-9),
+    R = 46,
+    pt = (deg: number, len: number) => [
+      60 + Math.sin((deg * Math.PI) / 180) * len,
+      60 - Math.cos((deg * Math.PI) / 180) * len,
+    ];
+  const top = r.share.indexOf(mx);
+  return (
+    <figure className="wind-rose">
+      <svg
+        viewBox="0 0 120 120"
+        role="img"
+        aria-label={`Wind rose for ${MONTHS[month - 1]}: most often from ${Math.round(top * 22.5)}° (${Math.round(mx * 100)} % of hours). The design uses wind from ${wd}°.`}
+      >
+        <circle cx="60" cy="60" r={R} className="rose-ring" />
+        <circle cx="60" cy="60" r={R / 2} className="rose-ring" />
+        {r.share.map((s, i) => {
+          const a = i * 22.5,
+            L = (s / mx) * R,
+            [x1, y1] = pt(a - 9, L),
+            [x2, y2] = pt(a + 9, L);
+          return (
+            <path
+              key={i}
+              d={`M60,60 L${x1.toFixed(1)},${y1.toFixed(1)} L${x2.toFixed(1)},${y2.toFixed(1)} Z`}
+              className="rose-petal"
+            />
+          );
+        })}
+        <line x1="60" y1="60" x2={pt(wd, R + 6)[0]} y2={pt(wd, R + 6)[1]} className="rose-design" />
+        {(['N', 'E', 'S', 'W'] as const).map((t, i) => {
+          const [x, y] = pt(i * 90, R + 11);
+          return (
+            <text key={t} x={x} y={y + 3} textAnchor="middle" className="rose-lbl">
+              {t}
+            </text>
+          );
+        })}
+      </svg>
+      <figcaption className="note">
+        {MONTHS[month - 1]} wind rose from the weather file: petals show where the wind comes from; the line is the wind
+        used.
+      </figcaption>
+    </figure>
   );
 }

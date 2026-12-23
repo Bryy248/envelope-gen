@@ -121,6 +121,10 @@ export interface DesignParams {
   dgpMode?: 'wienold';
   /** v3 per-floor hourly model (needs `hourly`; absent = the lumped single zone) */
   perFloor?: boolean;
+  /** v4 where Auto wind comes from (absent = 'year', the legacy prevailing wind) */
+  wsrc?: 'year' | 'month' | 'hour';
+  /** v4 studio date as day of year (absent = the design day of `mon`) */
+  doy?: number;
   // Site
   lat: number;
   lon: number;

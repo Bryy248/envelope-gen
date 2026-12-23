@@ -20,6 +20,8 @@ interface CfdPrefs {
   cvd: boolean;
   particles: boolean;
   streams: boolean;
+  /** v4: wind arrows on the analysis plane */
+  arrows: boolean;
 }
 export interface CfdFrame {
   key: string;
@@ -29,6 +31,8 @@ export interface CfdFrame {
   steady: boolean;
   plan: CfdSlice;
   section: CfdSlice | null;
+  /** v4: last 3D streamlines of this run (3D volume mode) */
+  streams3d: { pos: Float32Array; spd: Float32Array } | null;
   grid: { nx: number; ny: number; nz: number; dx: number; H: number; Hmax: number };
 }
 interface CfdState extends CfdPrefs {
@@ -58,6 +62,7 @@ export const useCfd = create<CfdState>((setState) => ({
   cvd: !!prefs.cvd,
   particles: prefs.particles ?? true,
   streams: prefs.streams ?? true,
+  arrows: prefs.arrows ?? false,
   overlay: null,
   requested: false,
   paused: false,
@@ -82,6 +87,7 @@ export function setCfdPrefs(p: Partial<CfdPrefs>): void {
     cvd: s.cvd,
     particles: s.particles,
     streams: s.streams,
+    arrows: s.arrows,
   };
   lsSet(PREFS, JSON.stringify(keep));
 }
@@ -142,6 +148,7 @@ function ensureWorker(): Worker {
       steady: m.steady,
       plan: m.plan,
       section: m.section,
+      streams3d: m.streams3d ?? (s.frame?.key === m.key ? s.frame.streams3d : null),
       grid: m.grid,
     };
     const patch: Partial<CfdState> = { frame };

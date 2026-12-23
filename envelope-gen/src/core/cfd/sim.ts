@@ -223,6 +223,96 @@ export class CfdSim {
     return sl;
   }
 
+  /**
+   * v4 §1: 3D streamlines (3D volume mode only), seeded upstream across the domain at several heights up to about 1.5 ×
+   * the building and integrated through the solved field (trilinear velocity, midpoint steps). Returns line segments in
+   * plan coordinates (x, y, height) with the speed (m/s) at each vertex, or null in 2D mode.
+   */
+  streams3d(perRow = 16): { pos: Float32Array; spd: Float32Array } | null {
+    const G = this.G,
+      I = this.I;
+    if (!G.d3) return null;
+    const F = this.F(),
+      vs = this.velScale,
+      { nx, ny, nz, NL, dx } = G,
+      L = nx * dx,
+      cx = G.x0 + L / 2,
+      cy = G.y0 + (ny * dx) / 2,
+      Htop = Math.max(dx * 2, Math.min(G.H * 0.85, Math.max(I.bld.h * 1.5, I.zs * 3))),
+      heights = [0.6, 0.3, 0.6, 0.9, 1.15, 1.4].map((f, i) =>
+        i === 0 ? Math.min(f, Htop) : f * Math.min(I.bld.h, Htop),
+      ),
+      qx = -I.wdy,
+      qy = I.wdx;
+    const vel = (x: number, y: number, z: number, out: number[]): boolean => {
+      const fx = (x - G.x0) / dx - 0.5,
+        fy = (y - G.y0) / dx - 0.5,
+        fz = z / dx + 0.5;
+      const i = Math.floor(fx),
+        j = Math.floor(fy),
+        k = Math.floor(fz);
+      if (i < 1 || j < 1 || k < 1 || i >= nx - 2 || j >= ny - 2 || k >= nz - 2) return false;
+      const ax = fx - i,
+        ay = fy - j,
+        az = fz - k;
+      let u = 0,
+        v = 0,
+        w = 0;
+      for (let c = 0; c < 8; c++) {
+        const di = c & 1,
+          dj = (c >> 1) & 1,
+          dk = c >> 2,
+          q = i + di + nx * (j + dj) + NL * (k + dk);
+        if (G.solid[q]) return false;
+        const wt = (di ? ax : 1 - ax) * (dj ? ay : 1 - ay) * (dk ? az : 1 - az);
+        u += F.ux[q] * wt;
+        v += F.uy[q] * wt;
+        w += F.uz[q] * wt;
+      }
+      out[0] = u;
+      out[1] = v;
+      out[2] = w;
+      return true;
+    };
+    const pos: number[] = [],
+      spd: number[] = [],
+      a = [0, 0, 0],
+      b = [0, 0, 0],
+      st = dx * 0.7,
+      // inside the boundary cells and above the ground layer
+      half = L / 2 - 3 * dx,
+      zMin = dx * 0.6;
+    for (const z0 of heights)
+      for (let r = 0; r < perRow; r++) {
+        const t = ((r + 0.5) / perRow - 0.5) * L * 0.9;
+        // start at the upstream edge of the domain
+        let x = cx - I.wdx * half + qx * t,
+          y = cy - I.wdy * half + qy * t,
+          z = Math.max(z0, zMin);
+        if (!vel(x, y, z, a)) continue;
+        for (let s = 0; s < 700; s++) {
+          const m = Math.hypot(a[0], a[1], a[2]);
+          if (m * vs < 0.03) break;
+          // midpoint step along the local direction
+          const hx = x + (a[0] / m) * st * 0.5,
+            hy = y + (a[1] / m) * st * 0.5,
+            hz = z + (a[2] / m) * st * 0.5;
+          if (!vel(hx, hy, hz, b)) break;
+          const mb = Math.hypot(b[0], b[1], b[2]) || 1e-9,
+            nx2 = x + (b[0] / mb) * st,
+            ny2 = y + (b[1] / mb) * st,
+            nz2 = Math.max(zMin, z + (b[2] / mb) * st);
+          pos.push(x, y, z, nx2, ny2, nz2);
+          spd.push(m * vs, mb * vs);
+          x = nx2;
+          y = ny2;
+          z = nz2;
+          if (!vel(x, y, z, a)) break;
+        }
+      }
+    return { pos: Float32Array.from(pos), spd: Float32Array.from(spd) };
+  }
+
   /** Vertical slice (3D only): axis 'x' runs along the facade at plan y = offset; 'y' runs across it at x = offset. */
   section(axis: 'x' | 'y', offset: number): CfdSlice | null {
     const G = this.G;

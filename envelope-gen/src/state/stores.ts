@@ -83,6 +83,8 @@ export interface JobState {
 }
 
 export interface UiState {
+  /** v4: the 3D Wind/Heat layer is shown as the full-width wind & heat studio */
+  studio: boolean;
   section: Section;
   landing: boolean;
   path: StartPath | null;
@@ -137,6 +139,7 @@ export const useUi = create<UiState>((setState, get) => ({
   outlineOpen: false,
   dxfOpen: false,
   kplay: false,
+  studio: false,
   timeline: false,
   set: (p) => {
     setState(p);

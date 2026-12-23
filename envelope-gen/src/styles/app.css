@@ -760,7 +760,7 @@ textarea.input {
   overflow: hidden;
   background: var(--bg-page);
 }
-.view3d canvas {
+.view3d > canvas {
   display: block;
   width: 100% !important;
   height: 100% !important;
@@ -1928,4 +1928,220 @@ dialog.dlg .card {
 .about-tab dd {
   margin: 0;
   color: var(--text-muted);
+}
+
+/* ---------------- Wind rose (v4 §2) */
+.wind-rose {
+  margin: 4px 0 8px;
+}
+.wind-rose svg {
+  display: block;
+  width: 140px;
+  height: 140px;
+  margin: 0 auto;
+}
+.rose-ring {
+  fill: none;
+  stroke: var(--border);
+}
+.rose-petal {
+  fill: color-mix(in oklab, var(--series-facade) 55%, transparent);
+  stroke: var(--series-facade);
+  stroke-width: 0.6;
+}
+.rose-design {
+  stroke: var(--text);
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+.rose-lbl {
+  font-size: 9px;
+  fill: var(--text-muted);
+}
+
+/* ---------------- Wind & heat studio (v4 §1) */
+.viewport.wind-studio .view3d {
+  height: min(74vh, 780px);
+  background: #0e141b;
+}
+/* the open studio takes the results column too; the results move under it */
+@media (min-width: 1281px) {
+  .studio:has(.wind-studio) {
+    grid-template-columns: 340px minmax(0, 1fr);
+  }
+  .studio:has(.wind-studio) > .rail-right {
+    grid-column: 2;
+  }
+}
+.studio-title,
+.studio-hud {
+  position: absolute;
+  z-index: 2;
+  pointer-events: none;
+  color: #f2f5f8;
+  text-shadow: 0 1px 2px rgb(0 0 0 / 0.6);
+}
+.studio-title {
+  top: 12px;
+  left: 14px;
+  right: 180px;
+  display: grid;
+  gap: 2px;
+  font-size: 12px;
+}
+.studio-title b {
+  font-size: 15px;
+  font-weight: 600;
+}
+.studio-hud {
+  left: 12px;
+  bottom: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: rgb(14 20 27 / 0.72);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  text-shadow: none;
+}
+.studio-hud b {
+  font-weight: 600;
+}
+.studio-time {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin: 10px 0 12px;
+  font-size: 13px;
+}
+.studio-time input[type='range'] {
+  flex: 1 1 160px;
+  min-width: 120px;
+}
+.studio-time output {
+  min-width: 48px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+}
+.studio-sun {
+  flex-basis: 100%;
+  color: var(--text-muted);
+}
+@media (min-width: 1100px) {
+  .studio-sun {
+    flex-basis: auto;
+    margin-left: auto;
+  }
+}
+.studio-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  padding: 64px 12px 56px;
+  background: #0e141b;
+}
+.studio-slice {
+  position: relative;
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: 6px;
+}
+.studio-slice canvas {
+  display: block;
+  cursor: crosshair;
+  border-radius: 6px;
+}
+.studio-slice figcaption {
+  color: #c9d3dc;
+  font-size: 12px;
+}
+.studio-tip {
+  position: absolute;
+  pointer-events: none;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: rgb(14 20 27 / 0.9);
+  color: #fff;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.studio-empty {
+  color: #c9d3dc;
+  text-align: center;
+  display: grid;
+  gap: 8px;
+  justify-items: center;
+}
+.sun-panel {
+  position: absolute;
+  z-index: 2;
+  left: 12px;
+  top: 64px;
+  width: min(260px, 40%);
+  padding: 10px;
+  border-radius: 10px;
+  background: rgb(14 20 27 / 0.82);
+  color: #e8edf2;
+  font-size: 12px;
+}
+.sun-panel svg {
+  display: block;
+  width: 100%;
+}
+.sd-rim {
+  fill: rgb(255 255 255 / 0.04);
+  stroke: #8a99a8;
+}
+.sd-ring {
+  fill: none;
+  stroke: rgb(138 153 168 / 0.45);
+  stroke-dasharray: 2 3;
+}
+.sd-lbl {
+  fill: #e8edf2;
+  font-size: 11px;
+  font-weight: 600;
+}
+.sd-faint {
+  fill: none;
+  stroke: rgb(242 193 78 / 0.4);
+}
+.sd-day {
+  fill: none;
+  stroke: #f2c14e;
+  stroke-width: 2;
+}
+.sd-mark {
+  fill: #f2c14e;
+}
+.sd-hr {
+  fill: #c9d3dc;
+  font-size: 8px;
+}
+.sd-sun {
+  fill: #ffd34d;
+  stroke: #fff;
+}
+.sd-facts {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 2px 8px;
+  margin: 6px 0 0;
+}
+.sd-facts dt {
+  color: #a9b6c2;
+}
+.sd-facts dd {
+  margin: 0;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
 }

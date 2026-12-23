@@ -1,5 +1,6 @@
 // Evaluation entry points: compute the current design and score candidates.
 // Legacy `run` (calculation part), `rank`, `scoreParams`, `evalFull`, `evalCand`, `xEval`, `compScore`, `goalBonus`.
+import { pickWind } from './climate/windSource';
 import { clamp } from '../lib/math';
 import type { Ctx } from './context';
 import { autoWind, ctxBlock, nearest, SFof, solarFactor } from './climate/irradiance';
@@ -17,11 +18,12 @@ import type { DesignParams, Metrics } from './types';
 export function computeDesign(ctx: Ctx): Metrics {
   const S = ctx.S;
   if (S.wauto) {
-    const w = S.epw ? { wd: S.epw.wdp, ws: S.epw.wsm } : autoWind(S.lat);
+    // v4: an explicit source picks the month or hour; absent keeps the legacy year-round rule (golden)
+    const w = S.wsrc && S.wsrc !== 'year' ? pickWind(S) : S.epw ? { wd: S.epw.wdp, ws: S.epw.wsm } : autoWind(S.lat);
     S.wd = w.wd;
     S.ws = w.ws;
   }
-  ctx.SUN = sunPos(S.lat, DESIGN_DAYS[S.mon][1], S.hr);
+  ctx.SUN = sunPos(S.lat, S.doy ?? DESIGN_DAYS[S.mon][1], S.hr);
   ctx.B = build(ctx);
   // v2 bare-glazing zone: no screen in front of the glass
   if (ctx.noScreen) ctx.B.oavg = 1;
@@ -30,7 +32,7 @@ export function computeDesign(ctx: Ctx): Metrics {
   const M = calc(ctx, ctx.B, sf, S.lat, blk);
   M.aes = aestheticOf(S, ctx.B);
   ctx.M = M;
-  ctx.SUN = sunPos(S.lat, DESIGN_DAYS[S.mon][1], S.hr);
+  ctx.SUN = sunPos(S.lat, S.doy ?? DESIGN_DAYS[S.mon][1], S.hr);
   ctx.RUNOFF = null;
   // v2: facade-type zones are computed as their own designs and blended by area
   const parts = zoneParts(ctx, computeDesign);

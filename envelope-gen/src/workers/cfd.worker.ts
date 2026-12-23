@@ -23,6 +23,8 @@ export type CfdMessage =
       steady: boolean;
       plan: CfdSlice;
       section: CfdSlice | null;
+      /** v4: 3D streamlines (3D volume mode), about once a second; null = keep the previous ones */
+      streams3d: { pos: Float32Array; spd: Float32Array } | null;
       kpi: import('../core/cfd/sim').CfdKpi | null;
       grid: { nx: number; ny: number; nz: number; dx: number; H: number; Hmax: number };
     }
@@ -38,7 +40,8 @@ let sim: CfdSim | null = null,
   spsAcc = 0,
   spsT = 0,
   sps = 0,
-  done = false;
+  done = false,
+  lastStreams3d = 0;
 
 const buffers = (s: CfdSlice | null): ArrayBuffer[] =>
   s
@@ -51,7 +54,10 @@ function post(withKpi: boolean): void {
   if (!sim) return;
   const plan = sim.plan(view.utci),
     section = view.section ? sim.section(view.section.axis, view.section.offset) : null,
-    G = sim.G;
+    G = sim.G,
+    now = performance.now(),
+    s3 = G.d3 && (withKpi || now - lastStreams3d > 1000) ? sim.streams3d() : null;
+  if (s3) lastStreams3d = now;
   const msg: CfdMessage = {
     type: 'frame',
     key,
@@ -61,10 +67,15 @@ function post(withKpi: boolean): void {
     steady: sim.steady,
     plan,
     section,
+    streams3d: s3,
     kpi: withKpi ? sim.kpi() : null,
     grid: { nx: G.nx, ny: G.ny, nz: G.nz, dx: G.dx, H: G.H, Hmax: G.Hmax },
   };
-  (self as unknown as Worker).postMessage(msg, [...buffers(plan), ...buffers(section)]);
+  (self as unknown as Worker).postMessage(msg, [
+    ...buffers(plan),
+    ...buffers(section),
+    ...(s3 ? [s3.pos.buffer, s3.spd.buffer] : []),
+  ]);
 }
 
 function tick(): void {
@@ -111,7 +122,7 @@ self.onmessage = (e: MessageEvent<CfdRequest>) => {
     view = m.view;
     running = true;
     done = false;
-    lastPost = lastResid = 0;
+    lastPost = lastResid = lastStreams3d = 0;
     spsAcc = spsT = sps = 0;
     post(false);
     schedule();

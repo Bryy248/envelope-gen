@@ -169,6 +169,8 @@ Di HTML lama dan v1, kartu metrik di Performance bisa diklik. App menjalankan sa
 
 ## 4. Visualisasi 3D angin dan panas
 
+> Lanjutan (23 Des 2026): tampilan studio 3D penuh ala AeroBIM dan koordinasi sumber angin dengan bulan desain ada di `Spec Envelope Gen v4 (studio angin & panas 3D).md`.
+
 ### Referensi
 
 AeroBIM (`aerobim.html`, video referensi 23 Des 2026) menampilkan:

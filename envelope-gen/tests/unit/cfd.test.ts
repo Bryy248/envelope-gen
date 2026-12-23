@@ -117,3 +117,30 @@ describe('facade Cp from the solver (v3 §6.7)', () => {
     expect(wind.kpi().cp?.nx).toBe(m.nx);
   }, 60_000);
 });
+
+describe('3D streamlines (v4 §1)', () => {
+  it('rise over the roof of a block and come down in the wake', () => {
+    const s = new CfdSim(
+      base({
+        mode: '3d',
+        n: 48,
+        L: 64,
+        boxes: [[-8, 8, -4, 4, 12]],
+        bld: { x0: -8, x1: 8, yFront: 4, yBack: -4, h: 12, oavg: 0.4, windMit: 0 },
+      }),
+    );
+    s.run(600);
+    const r = s.streams3d()!;
+    expect(r.pos.length).toBeGreaterThan(600);
+    expect(r.spd.length * 3).toBe(r.pos.length);
+    // some line passes above the 12 m roof while crossing the building footprint
+    let over = false;
+    for (let i = 0; i < r.pos.length; i += 3)
+      if (Math.abs(r.pos[i]) < 8 && Math.abs(r.pos[i + 1]) < 4 && r.pos[i + 2] > 12) over = true;
+    expect(over).toBe(true);
+    // never inside the building
+    for (let i = 0; i < r.pos.length; i += 3)
+      expect(Math.abs(r.pos[i]) < 7.5 && Math.abs(r.pos[i + 1]) < 3.5 && r.pos[i + 2] < 11).toBe(false);
+    expect(new CfdSim(base()).streams3d()).toBeNull();
+  }, 60_000);
+});
