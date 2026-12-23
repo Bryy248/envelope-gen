@@ -15,6 +15,7 @@ import {
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { enterStudio } from '../../state/actions';
 import { startFromPrecedent } from '../../state/precedent';
+import { ThemeToggle } from '../shell/ThemeToggle';
 import type { StartPath } from '../../state/stores';
 
 const SLIDES: readonly [ReactNode, string, string][] = [
@@ -59,6 +60,7 @@ export function Landing() {
         <header className="lg-head">
           <h1>Envelope Gen</h1>
           <span>Building envelope and facade studio</span>
+          <ThemeToggle className="lg-theme" />
         </header>
         <section className="lg-intro" aria-label="Walkthrough">
           <div className="lg-frame">

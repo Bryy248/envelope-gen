@@ -1,9 +1,8 @@
-/* Landing keeps the legacy light palette (#fcfcfb / #14181c / #2438d6) per the decision. */
+/* Onboarding page: the legacy light palette (#fcfcfb / #14181c / #2438d6) in light mode, the studio palette in dark mode. */
 .landing {
   min-height: 100vh;
   background: var(--lg-bg);
   color: var(--lg-ink);
-  color-scheme: light;
   display: flex;
   justify-content: center;
   padding: 48px 16px;
@@ -39,7 +38,7 @@
   height: 180px;
   border: 1px solid var(--lg-line);
   border-radius: 24px;
-  background: #fff;
+  background: var(--lg-card);
   overflow: hidden;
 }
 .lg-slide {
@@ -101,7 +100,7 @@
   height: 32px;
   border-radius: 999px;
   border: 1px solid var(--lg-line);
-  background: #fff;
+  background: var(--lg-card);
   color: var(--lg-ink);
   display: grid;
   place-items: center;
@@ -130,7 +129,7 @@
   padding: 16px;
   border-radius: 16px;
   border: 1px solid var(--lg-line);
-  background: #fff;
+  background: var(--lg-card);
   color: var(--lg-ink);
   cursor: pointer;
   min-height: 112px;
@@ -159,4 +158,24 @@
 .landing :focus-visible {
   outline: 2px solid var(--lg-accent);
   outline-offset: 2px;
+}
+.lg-head {
+  position: relative;
+}
+.lg-theme {
+  position: absolute;
+  top: 0;
+  right: 0;
+  display: inline-grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 999px;
+  border: 1px solid var(--lg-line);
+  background: var(--lg-card);
+  color: var(--lg-ink);
+  cursor: pointer;
+}
+.lg-theme:hover {
+  border-color: var(--lg-accent);
 }

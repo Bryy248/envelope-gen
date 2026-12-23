@@ -9,6 +9,7 @@ import { DesignPage } from './features/design/DesignPage';
 import { initLibrary } from './state/actions';
 import { startEngine } from './state/engine';
 import { useResult, useUi } from './state/stores';
+import { useTheme } from './state/theme';
 
 const PerformancePage = lazy(() => import('./features/performance/PerformancePage'));
 const InsightsPage = lazy(() => import('./features/insights/InsightsPage'));
@@ -21,6 +22,8 @@ export function App() {
   const landing = useUi((s) => s.landing);
   const section = useUi((s) => s.section);
   const ready = useResult((s) => !!s.M);
+  // canvases paint with the palette of the scheme on screen: remount them when it changes
+  const scheme = useTheme((s) => s.scheme);
   useEffect(() => {
     startEngine();
     void initLibrary();
@@ -29,7 +32,7 @@ export function App() {
   return (
     <>
       <Header />
-      <main id="main">
+      <main id="main" key={scheme}>
         {!ready ? (
           <div className="page">
             <p className="note">Computing the first design…</p>

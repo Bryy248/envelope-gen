@@ -1,15 +1,51 @@
-/* Design tokens. Colours come from the legacy HTML dark theme (design spec § Token warna). */
+/* Design tokens. Dark colours come from the legacy HTML theme (design spec § Token warna); light ones from the onboarding page. */
 :root {
-  --bg-page: #0f1a2e;
-  --bg-card: #172238;
-  --bg-raised: #2b3550;
-  --line: rgba(160, 185, 240, 0.18);
-  --text: #e8eefc;
-  --text-muted: #9aa9c7;
-  --blue: #7fa8ff;
-  --green: #6fd6a8;
-  --amber: #f2c14e;
-  --red: #e0452f;
+  /* Raw palettes. Dark = the legacy HTML theme; light = the onboarding page's palette, extended for the studio. */
+  --dark-bg-page: #0f1a2e;
+  --dark-bg-card: #172238;
+  --dark-bg-raised: #2b3550;
+  --dark-hover: #36415f;
+  --dark-line: rgba(160, 185, 240, 0.18);
+  --dark-text: #e8eefc;
+  --dark-text-muted: #9aa9c7;
+  --dark-blue: #7fa8ff;
+  --dark-green: #6fd6a8;
+  --dark-amber: #f2c14e;
+  --dark-red: #e0452f;
+  --dark-red-text: #ff8a77;
+
+  --light-bg-page: #f4f5f3;
+  --light-bg-card: #ffffff;
+  --light-bg-raised: #eef0ed;
+  --light-hover: #e2e5e1;
+  --light-line: #dfe2df;
+  --light-text: #14181c;
+  --light-text-muted: #5d656d;
+  --light-blue: #2438d6;
+  --light-green: #1a7f52;
+  --light-amber: #8a5a00;
+  --light-red: #c0352a;
+  --light-red-text: #b3261e;
+
+  /* Theme tokens: follow color-scheme (system by default, or the header toggle) */
+  --bg-page: light-dark(var(--light-bg-page), var(--dark-bg-page));
+  --bg-card: light-dark(var(--light-bg-card), var(--dark-bg-card));
+  --bg-raised: light-dark(var(--light-bg-raised), var(--dark-bg-raised));
+  --hover: light-dark(var(--light-hover), var(--dark-hover));
+  --line: light-dark(var(--light-line), var(--dark-line));
+  --text: light-dark(var(--light-text), var(--dark-text));
+  --text-muted: light-dark(var(--light-text-muted), var(--dark-text-muted));
+  --blue: light-dark(var(--light-blue), var(--dark-blue));
+  --green: light-dark(var(--light-green), var(--dark-green));
+  --amber: light-dark(var(--light-amber), var(--dark-amber));
+  --red: light-dark(var(--light-red), var(--dark-red));
+  --red-text: light-dark(var(--light-red-text), var(--dark-red-text));
+  /* cards need an edge on the light page, where they are white on near-white */
+  --card-edge: light-dark(var(--light-line), transparent);
+  --primary-hover: light-dark(#1b2bb0, #97b8ff);
+  --overlay: light-dark(rgba(255, 255, 255, 0.9), rgba(15, 26, 46, 0.85));
+  --row-hover: light-dark(rgba(20, 24, 28, 0.05), rgba(43, 53, 80, 0.6));
+  --backdrop: light-dark(rgba(20, 24, 28, 0.45), rgba(5, 10, 20, 0.7));
 
   --radius-card: 24px;
   --radius-inner: 16px;
@@ -30,12 +66,21 @@
   --font-display: 'Instrument Sans', system-ui, sans-serif;
   --font-ui: 'Inter', system-ui, sans-serif;
 
-  /* Landing keeps the legacy light palette (decision: light landing). */
-  --lg-bg: #fcfcfb;
-  --lg-ink: #14181c;
-  --lg-mut: #5d656d;
-  --lg-line: #e2e4e3;
-  --lg-accent: #2438d6;
+  /* Onboarding page: its original light palette, and the studio's dark palette in dark mode */
+  --lg-bg: light-dark(#fcfcfb, var(--dark-bg-page));
+  --lg-card: light-dark(#ffffff, var(--dark-bg-card));
+  --lg-ink: light-dark(#14181c, var(--dark-text));
+  --lg-mut: light-dark(#5d656d, var(--dark-text-muted));
+  --lg-line: light-dark(#e2e4e3, var(--dark-line));
+  --lg-accent: light-dark(#2438d6, var(--dark-blue));
 
-  color-scheme: dark;
+  /* follow the system; the toggle pins a scheme through <meta name="color-scheme"> (mapped below) */
+  color-scheme: light dark;
+
+  &:has(> head > meta[name='color-scheme'][content='dark']) {
+    color-scheme: dark;
+  }
+  &:has(> head > meta[name='color-scheme'][content='light']) {
+    color-scheme: light;
+  }
 }

@@ -1,5 +1,6 @@
 import { CircleHelp, Home, RotateCcw, Undo2 } from 'lucide-react';
 import { NavPills, PillTabs } from '../../components/ui';
+import { ThemeToggle } from './ThemeToggle';
 import { go, resetParams, undoParams } from '../../state/actions';
 import { useHistory, useResult, useUi, type Section } from '../../state/stores';
 
@@ -71,6 +72,7 @@ export function Header() {
           value={simple ? 's' : 'a'}
           onChange={(v) => useUi.getState().setSimple(v === 's')}
         />
+        <ThemeToggle />
         <button
           type="button"
           className="btn icon ghost"

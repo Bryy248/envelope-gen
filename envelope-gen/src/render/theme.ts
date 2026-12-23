@@ -1,5 +1,7 @@
-// Canvas colours = the design tokens (dark theme, values from the legacy HTML). Mirrors src/styles/tokens.css.
-export const T = {
+// Canvas colours = the design tokens of the scheme on screen (mirrors src/styles/tokens.css).
+import { renderedScheme } from '../state/theme';
+
+const DARK = {
   page: '#0f1a2e',
   card: '#172238',
   raised: '#2b3550',
@@ -14,7 +16,31 @@ export const T = {
   glass: 'rgba(255,255,255,.06)',
   font: '"Inter", system-ui, sans-serif',
   display: '"Instrument Sans", system-ui, sans-serif',
-} as const;
+};
+type Palette = { readonly [K in keyof typeof DARK]: string };
+const LIGHT: Palette = {
+  page: '#f4f5f3',
+  card: '#ffffff',
+  raised: '#eef0ed',
+  line: '#dfe2df',
+  ink: '#14181c',
+  mut: '#5d656d',
+  blue: '#2438d6',
+  green: '#1a7f52',
+  amber: '#8a5a00',
+  red: '#c0352a',
+  // mid-grey wall: light screen materials (aluminium, GFRC) must still stand out against it
+  wall: '#7f8790',
+  glass: 'rgba(20,40,80,.22)',
+  font: DARK.font,
+  display: DARK.display,
+};
+
+/** Read at draw time, so every canvas picks the palette of the current scheme. */
+export const T: Palette = new Proxy(DARK, {
+  get: (_t, k: string) =>
+    (typeof document !== 'undefined' && renderedScheme() === 'light' ? LIGHT : DARK)[k as keyof Palette],
+});
 
 /** Sequential palette for ML charts (legacy `mlSeq`). */
 export const seqCol = (t: number): string => {

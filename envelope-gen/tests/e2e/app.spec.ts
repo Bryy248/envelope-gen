@@ -289,3 +289,22 @@ test('turning 2D + 3D back on keeps the 3D view inside the viewport, and OTTV sh
   await expect(trend).toHaveAttribute('aria-label', /OTTV over the last \d+ changes/);
   await expect(page.locator('.rail-right .trend-chg')).toContainText(/vs previous|no change/);
 });
+
+test('theme follows the system and the toggle pins the opposite until switched back', async ({ browser }) => {
+  const ctx = await browser.newContext({ colorScheme: 'dark' });
+  const page = await ctx.newPage();
+  await page.goto('/');
+  const scheme = () => page.evaluate(() => getComputedStyle(document.documentElement).colorScheme);
+  const bg = () => page.evaluate(() => getComputedStyle(document.querySelector('.landing')!).backgroundColor);
+  expect(await bg()).toBe('rgb(15, 26, 46)');
+  await page.getByRole('button', { name: 'Switch to light theme' }).click();
+  expect(await scheme()).toBe('light');
+  expect(await bg()).toBe('rgb(252, 252, 251)');
+  await page.reload();
+  expect(await bg()).toBe('rgb(252, 252, 251)');
+  // back to the system's own scheme: the pin is removed, not stored
+  await page.getByRole('button', { name: 'Switch to dark theme' }).click();
+  expect(await page.evaluate(() => localStorage.getItem('envgen_color_scheme'))).toBeNull();
+  expect(await bg()).toBe('rgb(15, 26, 46)');
+  await ctx.close();
+});
