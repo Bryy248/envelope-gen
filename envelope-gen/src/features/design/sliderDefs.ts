@@ -1,9 +1,20 @@
 // Slider definitions (legacy `SL(...)` calls): key, label, min, max, step, unit.
 import type { SliderDef } from '../../components/ui';
 
-const d = (k: SliderDef['k'], label: string, min: number, max: number, step: number, unit: string): SliderDef => ({ k, label, min, max, step, unit });
+const d = (k: SliderDef['k'], label: string, min: number, max: number, step: number, unit: string): SliderDef => ({
+  k,
+  label,
+  min,
+  max,
+  step,
+  unit,
+});
 
-export const GEOMETRY = [d('w', 'Facade width', 6, 40, 1, ' m'), d('h', 'Facade height', 4, 40, 1, ' m'), d('wwr', 'Window-to-wall ratio', 10, 90, 1, ' %')];
+export const GEOMETRY = [
+  d('w', 'Facade width', 6, 40, 1, ' m'),
+  d('h', 'Facade height', 4, 40, 1, ' m'),
+  d('wwr', 'Window-to-wall ratio', 10, 90, 1, ' %'),
+];
 export const MOTIF = [
   d('open', 'Open area ratio', 10, 80, 1, ' %'),
   d('depth', 'Extrusion depth', 0, 80, 1, ' cm'),
@@ -35,7 +46,10 @@ export const MASSING = [
 ];
 export const ROOM = [d('fd', 'Floor-plate depth', 4, 14, 0.5, ' m')];
 export const HOUR = d('hr', 'Hour (solar time)', 6, 18, 0.5, ' h');
-export const WIND = [d('wd', 'Wind from (compass°)', 0, 355, 5, '°'), d('ws', 'Wind speed at 10 m', 0.5, 15, 0.5, ' m/s')];
+export const WIND = [
+  d('wd', 'Wind from (compass°)', 0, 355, 5, '°'),
+  d('ws', 'Wind speed at 10 m', 0.5, 15, 0.5, ' m/s'),
+];
 export const TRANSFORMS = [
   d('rot', 'Random rotation ±', 0, 90, 1, '°'),
   d('rsc', 'Random scale ±', 0, 80, 1, ' %'),
@@ -85,7 +99,11 @@ export const TYPOLOGY: Record<string, SliderDef[]> = {
     d('dsfBot', 'Bottom damper opening', 0, 100, 5, ' %'),
     d('dsfBlind', 'Cavity blind closure', 0, 100, 5, ' %'),
   ],
-  bipv: [d('bvCov', 'PV coverage ratio', 10, 100, 5, ' %'), d('bvTilt', 'Sawtooth tilt angle', 0, 60, 5, '°'), d('bvEff', 'Module efficiency', 14, 22, 0.5, ' %')],
+  bipv: [
+    d('bvCov', 'PV coverage ratio', 10, 100, 5, ' %'),
+    d('bvTilt', 'Sawtooth tilt angle', 0, 60, 5, '°'),
+    d('bvEff', 'Module efficiency', 14, 22, 0.5, ' %'),
+  ],
   origami: [d('orOpen', 'Fold opening ratio', 0, 100, 5, ' %'), d('orDepth', 'Pyramid depth', 10, 80, 5, ' cm')],
   green: [
     d('grLAI', 'Leaf Area Index (LAI)', 1, 5, 0.5, ''),
@@ -105,7 +123,11 @@ export const TYPOLOGY: Record<string, SliderDef[]> = {
     d('etMid', 'Variable middle-layer shading', 0, 100, 10, ' %'),
   ],
 };
-export const GLAZING_CUSTOM = [d('gU', 'Custom U-value', 0.5, 6, 0.1, ' W/m²K'), d('gSHGC', 'Custom SHGC', 0.1, 0.9, 0.01, ''), d('gVLT', 'Custom VLT', 0.1, 0.9, 0.01, '')];
+export const GLAZING_CUSTOM = [
+  d('gU', 'Custom U-value', 0.5, 6, 0.1, ' W/m²K'),
+  d('gSHGC', 'Custom SHGC', 0.1, 0.9, 0.01, ''),
+  d('gVLT', 'Custom VLT', 0.1, 0.9, 0.01, ''),
+];
 export const BAY = [d('bay', 'Mullion spacing (bay width)', 0.9, 3, 0.1, ' m')];
 export const COMFORT = [
   d('rh', 'Relative humidity', 30, 80, 5, ' %'),

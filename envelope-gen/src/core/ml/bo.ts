@@ -29,7 +29,13 @@ const erf = (x: number): number => {
   const s = x < 0 ? -1 : 1;
   x = Math.abs(x);
   const t = 1 / (1 + 0.3275911 * x);
-  return s * (1 - ((((1.061405429 * t - 1.453152027) * t + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * Math.exp(-x * x));
+  return (
+    s *
+    (1 -
+      ((((1.061405429 * t - 1.453152027) * t + 1.421413741) * t - 0.284496736) * t + 0.254829592) *
+        t *
+        Math.exp(-x * x))
+  );
 };
 const Phi = (z: number) => 0.5 * (1 + erf(z / 1.4142136)),
   phi = (z: number) => Math.exp((-z * z) / 2) / 2.5066283;

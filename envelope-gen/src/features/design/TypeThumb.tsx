@@ -21,11 +21,12 @@ export function TypeThumb({ type }: { type: FacadeType }) {
       g.fillStyle = C;
       g.fillRect(0, 0, W, H);
       g.fillStyle = '#2b3550';
-      for (let x = 8; x < W; x += 14) for (let y = 8; y < H; y += 14) {
-        g.beginPath();
-        g.arc(x, y, 3 + ((x + y) % 3), 0, 7);
-        g.fill();
-      }
+      for (let x = 8; x < W; x += 14)
+        for (let y = 8; y < H; y += 14) {
+          g.beginPath();
+          g.arc(x, y, 3 + ((x + y) % 3), 0, 7);
+          g.fill();
+        }
     } else if (type === 'kin') {
       g.fillStyle = C;
       for (let y = 4; y < H; y += 8) for (let x = 4; x < W; x += 20) g.fillRect(x, y, 16, 3 + ((x / 20) % 3));

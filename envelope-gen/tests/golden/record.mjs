@@ -73,9 +73,19 @@ const HELPERS = `(() => {
 })();`;
 
 async function main() {
-  const browser = await chromium.launch({ channel: process.env.PW_CHANNEL || 'chrome', headless: true, args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
-  const ctx = await browser.newContext({ locale: 'en-US', deviceScaleFactor: 1, viewport: { width: 1400, height: 1000 } });
-  await ctx.route('**/three.min.js', (r) => r.fulfill({ status: 200, contentType: 'application/javascript', body: THREE_JS }));
+  const browser = await chromium.launch({
+    channel: process.env.PW_CHANNEL || 'chrome',
+    headless: true,
+    args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
+  });
+  const ctx = await browser.newContext({
+    locale: 'en-US',
+    deviceScaleFactor: 1,
+    viewport: { width: 1400, height: 1000 },
+  });
+  await ctx.route('**/three.min.js', (r) =>
+    r.fulfill({ status: 200, contentType: 'application/javascript', body: THREE_JS }),
+  );
   await ctx.route('https://fonts.googleapis.com/**', (r) => r.abort());
   await ctx.route('https://fonts.gstatic.com/**', (r) => r.abort());
   await ctx.addInitScript(INIT);
@@ -116,14 +126,32 @@ async function recordPhysics(page) {
       };
     }, sc);
     const hashes = Object.fromEntries(Object.entries(r.ex).map(([k, v]) => [k, sha(v)]));
-    const keepFull = sc.id === 'case-jakarta-west' || sc.id === 'p4-kin-c0-az270' || sc.id === 'p0-dsf-c0-az270' || sc.id === 'edge-env360-bipv';
-    out.push({ ...sc, Sin: r.Sin, Sout: r.Sout, M: r.M, build: r.build, sun: r.sun, rank: r.rank, hashes, exports: keepFull ? r.ex : undefined });
-    if (out.length % 40 === 0) console.log(`physics ${out.length}/${scen.length} (${((Date.now() - t0) / 1000).toFixed(0)} s)`);
+    const keepFull =
+      sc.id === 'case-jakarta-west' ||
+      sc.id === 'p4-kin-c0-az270' ||
+      sc.id === 'p0-dsf-c0-az270' ||
+      sc.id === 'edge-env360-bipv';
+    out.push({
+      ...sc,
+      Sin: r.Sin,
+      Sout: r.Sout,
+      M: r.M,
+      build: r.build,
+      sun: r.sun,
+      rank: r.rank,
+      hashes,
+      exports: keepFull ? r.ex : undefined,
+    });
+    if (out.length % 40 === 0)
+      console.log(`physics ${out.length}/${scen.length} (${((Date.now() - t0) / 1000).toFixed(0)} s)`);
   }
   // Split into files to keep each one manageable.
   const chunk = 60;
   for (let i = 0; i < out.length; i += chunk)
-    writeFileSync(resolve(OUT, `physics-${String(i / chunk).padStart(2, '0')}.json`), JSON.stringify(out.slice(i, i + chunk)));
+    writeFileSync(
+      resolve(OUT, `physics-${String(i / chunk).padStart(2, '0')}.json`),
+      JSON.stringify(out.slice(i, i + chunk)),
+    );
   console.log(`physics: ${out.length} scenarios recorded`);
 }
 
@@ -137,7 +165,14 @@ async function recordML(page) {
     await page.goto(pathToFileURL(HTML).href, { waitUntil: 'load' });
     await page.waitForTimeout(300);
     await page.evaluate(HELPERS);
-    await page.evaluate(([sc, seed]) => { window.__apply(sc); run(); window.__seed(seed) }, [sc, seed]);
+    await page.evaluate(
+      ([sc, seed]) => {
+        window.__apply(sc);
+        run();
+        window.__seed(seed);
+      },
+      [sc, seed],
+    );
   };
   const snapAll = () => page.evaluate(() => ({ S: window.__snapS(), M: window.__ser(M) }));
   const sleep = (ms) => page.waitForTimeout(ms);
@@ -146,7 +181,12 @@ async function recordML(page) {
   await prep(base, 7);
   ml.optPerf = { msg: await page.evaluate(() => runOptimize()), ...(await snapAll()) };
   await prep(base, 7);
-  ml.optPerfBo = await page.evaluate(() => { ML.bo = true; const msg = runOptimize(); ML.bo = false; return { msg } });
+  ml.optPerfBo = await page.evaluate(() => {
+    ML.bo = true;
+    const msg = runOptimize();
+    ML.bo = false;
+    return { msg };
+  });
   Object.assign(ml.optPerfBo, await snapAll());
   await prep({ ...base, preset: 4, type: 'kin' }, 7);
   ml.optKin = { msg: await page.evaluate(() => runOptimizeKinetic()), ...(await snapAll()) };
@@ -166,13 +206,23 @@ async function recordML(page) {
     await prep(base, 19);
     await page.evaluate((key) => document.dispatchEvent(new CustomEvent('noop', { detail: key })), key);
     await page.evaluate((key) => {
-      const b = document.createElement('button'); b.className = 'xl-qt'; b.dataset.opt = key; $('kpi').appendChild(b); b.click();
+      const b = document.createElement('button');
+      b.className = 'xl-qt';
+      b.dataset.opt = key;
+      $('kpi').appendChild(b);
+      b.click();
     }, key);
     await sleep(250);
     ml['metric_' + key] = await snapAll();
   }
   await prep({ ...base, preset: 4, type: 'kin' }, 19);
-  await page.evaluate(() => { const b = document.createElement('button'); b.className = 'xl-qt'; b.dataset.opt = 'cooling'; $('kpi').appendChild(b); b.click() });
+  await page.evaluate(() => {
+    const b = document.createElement('button');
+    b.className = 'xl-qt';
+    b.dataset.opt = 'cooling';
+    $('kpi').appendChild(b);
+    b.click();
+  });
   await sleep(250);
   ml.metric_kin_cooling = await snapAll();
 
@@ -182,14 +232,48 @@ async function recordML(page) {
   ml.sens = await page.evaluate(() => ({
     doe: ML.doe.map((r) => ({ u: r.u, p: r.p, m: r.m })),
     oat: ML.oat,
-    reg: MET.map(([k]) => ({ k, ...mlStdReg(ML.doe.map((r) => r.u), ML.doe.map((r) => r.m[k])) })),
+    reg: MET.map(([k]) => ({
+      k,
+      ...mlStdReg(
+        ML.doe.map((r) => r.u),
+        ML.doe.map((r) => r.m[k]),
+      ),
+    })),
     ctx: ML.ctx,
   }));
-  await page.evaluate(() => { $('pca_doe').checked = true; $('pca_k').value = '3'; window.__seed(29); pcaRun() });
-  ml.pca = await page.evaluate(() => ({ pc: ML.pca.pc, asg: ML.pca.asg, vals: ML.pca.E.vals, ord: ML.pca.ord, cols: ML.pca.cols.map((c) => c.n), note: $('pca_note').textContent }));
+  await page.evaluate(() => {
+    $('pca_doe').checked = true;
+    $('pca_k').value = '3';
+    window.__seed(29);
+    pcaRun();
+  });
+  ml.pca = await page.evaluate(() => ({
+    pc: ML.pca.pc,
+    asg: ML.pca.asg,
+    vals: ML.pca.E.vals,
+    ord: ML.pca.ord,
+    cols: ML.pca.cols.map((c) => c.n),
+    note: $('pca_note').textContent,
+  }));
   await prep(base, 31);
-  await page.evaluate(() => { $('bo_n').value = '6'; return boRun() });
-  ml.bo = await page.evaluate(() => { const b = ML.boS; return { X: b.X, y: b.y, P: b.P, hist: b.hist, bi: b.bi, nextU: b.nextU, ls: b.model.ls, nz: b.model.nz, note: $('bo_note').textContent } });
+  await page.evaluate(() => {
+    $('bo_n').value = '6';
+    return boRun();
+  });
+  ml.bo = await page.evaluate(() => {
+    const b = ML.boS;
+    return {
+      X: b.X,
+      y: b.y,
+      P: b.P,
+      hist: b.hist,
+      bi: b.bi,
+      nextU: b.nextU,
+      ls: b.model.ls,
+      nz: b.model.nz,
+      note: $('bo_note').textContent,
+    };
+  });
   await prep(base, 37);
   await page.evaluate(() => nsgaRun());
   ml.nsga = await page.evaluate(() => ({
@@ -199,23 +283,45 @@ async function recordML(page) {
     note: $('ns_note').textContent,
   }));
   await prep(base, 41);
-  await page.evaluate(() => { $('knn_k').value = '4'; return knnRun() });
-  ml.knn = await page.evaluate(() => ({ rows: ML.knn.rows.map((r) => ({ i: r.i, dist: r.dist, sim: r.sim })), nb: ML.knn.nb.map((r) => ({ i: r.i, motif: r.motif, open: r.open })), sm: ML.knn.sm, so: ML.knn.so }));
+  await page.evaluate(() => {
+    $('knn_k').value = '4';
+    return knnRun();
+  });
+  ml.knn = await page.evaluate(() => ({
+    rows: ML.knn.rows.map((r) => ({ i: r.i, dist: r.dist, sim: r.sim })),
+    nb: ML.knn.nb.map((r) => ({ i: r.i, motif: r.motif, open: r.open })),
+    sm: ML.knn.sm,
+    so: ML.knn.so,
+  }));
   await prep(base, 43);
-  await page.evaluate(() => { ML.doe = []; return surTrain() });
-  ml.sur = await page.evaluate(() => ({ err: ML.sur.err, pred: surPredict(), ls: Object.fromEntries(Object.entries(ML.sur.mods).map(([k, m]) => [k, [m.ls, m.nz]])) }));
+  await page.evaluate(() => {
+    ML.doe = [];
+    return surTrain();
+  });
+  ml.sur = await page.evaluate(() => ({
+    err: ML.sur.err,
+    pred: surPredict(),
+    ls: Object.fromEntries(Object.entries(ML.sur.mods).map(([k, m]) => [k, [m.ls, m.nz]])),
+  }));
   await prep(base, 47);
-  await page.evaluate(() => { $('par_n').value = '36'; return window.XLAYER.parRun() });
+  await page.evaluate(() => {
+    $('par_n').value = '36';
+    return window.XLAYER.parRun();
+  });
   ml.par = await page.evaluate(() => window.XLAYER.PAR.c);
   await prep(base, 53);
   await page.evaluate(() => window.XUI.compareAll());
-  ml.cmpAll = await page.evaluate(() => window.__cmpRows.map((r) => ({ T: r.T, sc: r.sc, p: r.p, ottv: r.m.ottv, sDA: r.m.sDA, cost: r.m.cost })));
+  ml.cmpAll = await page.evaluate(() =>
+    window.__cmpRows.map((r) => ({ T: r.T, sc: r.sc, p: r.p, ottv: r.m.ottv, sDA: r.m.sDA, cost: r.m.cost })),
+  );
   ml.cmpAll_after = await snapAll();
 
   // --- image pipeline ---
   await prep(base, 59);
   ml.image = await page.evaluate((IMG) => {
-    const { w, h } = IMG, d = IMG.rgb, L = new Float32Array(w * h);
+    const { w, h } = IMG,
+      d = IMG.rgb,
+      L = new Float32Array(w * h);
     for (let i = 0; i < w * h; i++) L[i] = (0.3 * d[i * 4] + 0.59 * d[i * 4 + 1] + 0.11 * d[i * 4 + 2]) / 255;
     S.img = { w, h, L, rgb: Uint8ClampedArray.from(d), K: segmentImage(L, S.segk) };
     analyzeImage();
@@ -223,49 +329,139 @@ async function recordML(page) {
     const info = matchImage();
     run();
     const I = S.img;
-    return { info, desc: window.__ser(I.desc), matRank: I.matRank, panel: I.panel, K: Array.from(I.K), mask: Array.from(I.mask), sim: imgSim(B) };
+    return {
+      info,
+      desc: window.__ser(I.desc),
+      matRank: I.matRank,
+      panel: I.panel,
+      K: Array.from(I.K),
+      mask: Array.from(I.mask),
+      sim: imgSim(B),
+    };
   }, IMG);
   Object.assign(ml.image, await snapAll());
-  ml.gmm = await page.evaluate(() => { gmmRun(); const A = ML.gmm; return { mu: A.G.mu, lab: Array.from(A.G.lab), rank: A.rank } });
+  ml.gmm = await page.evaluate(() => {
+    gmmRun();
+    const A = ML.gmm;
+    return { mu: A.G.mu, lab: Array.from(A.G.lab), rank: A.rank };
+  });
   await page.evaluate(() => window.__seed(61));
   ml.imageScore = await page.evaluate(() => scoreParams({ open: 33, motif: 'circle' }));
 
   // --- EPW + hourly + outliers ---
   await prep(base, 67);
   ml.epw = await page.evaluate((txt) => {
-    S.epw = parseEPW(txt); S.lat = S.epw.lat; S.lon = S.epw.lon; S.wauto = true; run();
+    S.epw = parseEPW(txt);
+    S.lat = S.epw.lat;
+    S.lon = S.epw.lon;
+    S.wauto = true;
+    run();
     const e = S.epw;
-    return { name: e.name, lat: e.lat, lon: e.lon, tz: e.tz, ghiA: e.ghiA, wdp: e.wdp, wsm: e.wsm, E50: e.E50, n: e.d.length, d0: e.d.slice(0, 30), d4000: e.d.slice(4000, 4030), M: window.__ser(M), S: window.__snapS() };
+    return {
+      name: e.name,
+      lat: e.lat,
+      lon: e.lon,
+      tz: e.tz,
+      ghiA: e.ghiA,
+      wdp: e.wdp,
+      wsm: e.wsm,
+      E50: e.E50,
+      n: e.d.length,
+      d0: e.d.slice(0, 30),
+      d4000: e.d.slice(4000, 4030),
+      M: window.__ser(M),
+      S: window.__snapS(),
+    };
   }, EPW);
-  ml.epwHourly = await page.evaluate(() => { S.hourly = true; run(); return { M: window.__ser(M), ex: { json: jsonStr(), csv: csvStr() } } });
-  ml.epwKinHourly = await page.evaluate(() => { Object.assign(S, { ftype: 'kin' }, PRE[4][1]); S.hourly = true; run(); return { M: window.__ser(M) } });
-  await page.evaluate(() => { window.__seed(71); outRun() });
+  ml.epwHourly = await page.evaluate(() => {
+    S.hourly = true;
+    run();
+    return { M: window.__ser(M), ex: { json: jsonStr(), csv: csvStr() } };
+  });
+  ml.epwKinHourly = await page.evaluate(() => {
+    Object.assign(S, { ftype: 'kin' }, PRE[4][1]);
+    S.hourly = true;
+    run();
+    return { M: window.__ser(M) };
+  });
+  await page.evaluate(() => {
+    window.__seed(71);
+    outRun();
+  });
   ml.outliers = await page.evaluate(() => $('out_note').textContent);
 
   // --- calibration, direct ML primitives ---
   await prep(base, 73);
-  ml.calib = await page.evaluate((txt) => { $('cal_txt').value = txt; calFit(); return $('cal_note').textContent }, CAL_TEXT);
+  ml.calib = await page.evaluate((txt) => {
+    $('cal_txt').value = txt;
+    calFit();
+    return $('cal_note').textContent;
+  }, CAL_TEXT);
   ml.prim = await page.evaluate(() => {
     window.__seed(79);
     const pts = Array.from({ length: 40 }, (_, i) => [Math.sin(i) * 3 + (i % 3) * 4, Math.cos(i * 1.7) * 2 + (i % 3)]);
     const km = kmeansND(pts, 3, 4);
     window.__seed(83);
     const L = lhs(10, 3);
-    const X = L.map((r) => r.slice()), y = X.map((r) => Math.sin(r[0] * 3) + r[1] * r[1] - 0.5 * r[2]);
+    const X = L.map((r) => r.slice()),
+      y = X.map((r) => Math.sin(r[0] * 3) + r[1] * r[1] - 0.5 * r[2]);
     const gp = gpFit(X, y);
-    const pred = [[0.2, 0.4, 0.6], [0.9, 0.1, 0.5]].map((u) => gpPred(gp, u));
+    const pred = [
+      [0.2, 0.4, 0.6],
+      [0.9, 0.1, 0.5],
+    ].map((u) => gpPred(gp, u));
     window.__seed(89);
     const iso = isoForest(pts, 20, 16);
-    const J = jacobi([[4, 1, 0.5], [1, 3, 0.2], [0.5, 0.2, 2]]);
-    const rr = ridgeRegress([[1, 0.1, 0.2], [1, 0.5, 0.9], [1, 0.8, 0.3], [1, 0.3, 0.7]], [1, 2, 1.5, 1.8], 0.5);
+    const J = jacobi([
+      [4, 1, 0.5],
+      [1, 3, 0.2],
+      [0.5, 0.2, 2],
+    ]);
+    const rr = ridgeRegress(
+      [
+        [1, 0.1, 0.2],
+        [1, 0.5, 0.9],
+        [1, 0.8, 0.3],
+        [1, 0.3, 0.7],
+      ],
+      [1, 2, 1.5, 1.8],
+      0.5,
+    );
     const k1 = kmeans1D([0.1, 0.15, 0.5, 0.52, 0.9, 0.95, 0.3], 3, 10);
     const lab = rgb2lab(120, 60, 200);
-    const hl = hull([[0, 0], [2, 0], [1, 1], [2, 2], [0, 2], [1, 0.5]]);
-    return { km: { asg: km.asg, C: km.C, inertia: km.inertia }, L, gp: { ls: gp.ls, nz: gp.nz, ll: gp.ll }, pred, iso, J, rr, k1, lab, hl };
+    const hl = hull([
+      [0, 0],
+      [2, 0],
+      [1, 1],
+      [2, 2],
+      [0, 2],
+      [1, 0.5],
+    ]);
+    return {
+      km: { asg: km.asg, C: km.C, inertia: km.inertia },
+      L,
+      gp: { ls: gp.ls, nz: gp.nz, ll: gp.ll },
+      pred,
+      iso,
+      J,
+      rr,
+      k1,
+      lab,
+      hl,
+    };
   });
   ml.objImport = await page.evaluate(() => {
-    const V3 = [[0, 0, 0], [12, 0, 0], [12, 9, 0], [6, 12, 0], [0, 9, 0], [0, 0, 5], [12, 9, 5]];
-    const pr = V3.map((v) => [v[0], -v[1]]), H = hull(pr);
+    const V3 = [
+      [0, 0, 0],
+      [12, 0, 0],
+      [12, 9, 0],
+      [6, 12, 0],
+      [0, 9, 0],
+      [0, 0, 5],
+      [12, 9, 5],
+    ];
+    const pr = V3.map((v) => [v[0], -v[1]]),
+      H = hull(pr);
     applyPoly(H.map((q) => [q[0], q[1]]));
     return { polyN: S.polyN, w: S.w, h: S.h };
   });

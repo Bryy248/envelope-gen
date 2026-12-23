@@ -4,6 +4,7 @@ import { JobBar, Toasts } from './features/shell/Overlays';
 import { Landing } from './features/onboarding/Landing';
 import { Tour } from './features/onboarding/Tour';
 import { HelpDialog } from './features/onboarding/HelpDialog';
+import { FixDialog } from './features/fix/FixDialog';
 import { DesignPage } from './features/design/DesignPage';
 import { initLibrary } from './state/actions';
 import { startEngine } from './state/engine';
@@ -11,7 +12,6 @@ import { useResult, useUi } from './state/stores';
 
 const PerformancePage = lazy(() => import('./features/performance/PerformancePage'));
 const InsightsPage = lazy(() => import('./features/insights/InsightsPage'));
-const CitiesPage = lazy(() => import('./features/cities/CitiesPage'));
 const LibraryPage = lazy(() => import('./features/library/LibraryPage'));
 const ComparePage = lazy(() => import('./features/compare/ComparePage'));
 const SavingsPage = lazy(() => import('./features/savings/SavingsPage'));
@@ -39,7 +39,6 @@ export function App() {
             {section === 'design' && <DesignPage />}
             {section === 'performance' && <PerformancePage />}
             {section === 'insights' && <InsightsPage />}
-            {section === 'cities' && <CitiesPage />}
             {section === 'library' && <LibraryPage />}
             {section === 'compare' && <ComparePage />}
             {section === 'savings' && <SavingsPage />}
@@ -51,6 +50,7 @@ export function App() {
       <Toasts />
       <Tour />
       <HelpDialog />
+      <FixDialog />
     </>
   );
 }

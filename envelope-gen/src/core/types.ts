@@ -1,5 +1,6 @@
 // Shared types for the pure core. Property names keep the legacy names so the mapping to the HTML stays traceable.
 import type { FacadeType, GlazingKey, GoalKey, MaterialKey, MotifKey } from './data/tables';
+import type { FacadeComponent } from './components';
 
 export type Pt = [number, number];
 export type Poly = Pt[];
@@ -89,6 +90,7 @@ export interface ImageState {
   L: Float32Array;
   rgb: Uint8ClampedArray;
   K: Float32Array;
+  hi?: { w: number; h: number; rgb: Uint8ClampedArray };
   Wa?: number;
   Ha?: number;
   mask?: Uint8Array;
@@ -105,10 +107,14 @@ export interface PendingImage {
   h: number;
   L: Float32Array;
   rgb: Uint8ClampedArray;
+  /** v2: the same photo at up to 720 px for the shape-based precedent */
+  hi?: { w: number; h: number; rgb: Uint8ClampedArray };
 }
 
 /** All design parameters. Legacy global `S`. Key order follows the legacy object (JSON export depends on it). */
 export interface DesignParams {
+  /** v2 composite facade: accessories and facade-type zones (absent = legacy single-type design) */
+  components?: FacadeComponent[];
   // Site
   lat: number;
   lon: number;
@@ -465,6 +471,10 @@ export interface Metrics {
   massWindMit: number;
   massSelfShade: number;
   kin: { theta: number; T: number } | null;
+  /** v2: shading block added by accessory components */
+  accBlock?: number;
+  /** v2: area shares of the facade-type zones when the result is a composite */
+  composite?: { parts: { type: FacadeType | 'none'; share: number; zone: string | null }[] };
   // v3 glazing
   gU?: number;
   gS?: number;

@@ -34,7 +34,8 @@ export interface TypologyResult {
 }
 
 /** Origami opening for the design sun. Legacy `eoOf`. */
-export const eoOf = (ctx: Ctx): number => (ctx.S.orAdapt ? clamp(1 - 0.95 * sunInc(ctx.S, ctx.SUN), 0.05, 1) : ctx.S.orOpen / 100);
+export const eoOf = (ctx: Ctx): number =>
+  ctx.S.orAdapt ? clamp(1 - 0.95 * sunInc(ctx.S, ctx.SUN), 0.05, 1) : ctx.S.orOpen / 100;
 /** Green-wall stormwater retention %. Legacy `greenRet`. */
 export const greenRet = (S: DesignParams): number =>
   clamp({ mod: 78, trel: 62, hyd: 70 }[S.grSys] * (0.92 + (0.08 * S.grLAI) / 5) - (4 * S.grIrr) / 100, 60, 80);
@@ -206,7 +207,7 @@ export const PH: Record<NewTypology, PhFn> = {
       opex: c.A * 0.2,
       pv: 0,
       wind: 0.15,
-      kg: ((((2700 * S.egThk) / 1000) * (S.egDepth / 100) * 2) / S.mod),
+      kg: (((2700 * S.egThk) / 1000) * (S.egDepth / 100) * 2) / S.mod,
       rows: [
         ['Combined VSA = HSA cut-off angle', vsa, '°'],
         ['Direct sun blocked', s * 100, '%'],

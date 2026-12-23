@@ -1,6 +1,8 @@
 // Heavy jobs, runnable in the worker or (fallback) on the main thread. Pure: input params in, new params + data out.
 import { createCtx, type Box6, type LayerTargets } from '../core/context';
-import { computeDesign, rankCities, type CityRank } from '../core/evaluate';
+import { computeDesign } from '../core/evaluate';
+import { fixMetric, type FixMetric, type FixResult } from '../core/fixMetric';
+import { analyzePrecedent, type PixelLabel, type PrecedentResult } from '../core/image/precedent';
 import { analyzeImage, matchImage } from '../core/image/match';
 import { boRun, sensitivityRun, type BoState, type Doe, type Sensitivity } from '../core/ml/doe';
 import { epwOutliers, type OutlierResult } from '../core/ml/isoforest';
@@ -41,7 +43,8 @@ export type Job =
   | { kind: 'surrogate'; doe: Doe | null }
   | { kind: 'matchImage'; useBo: boolean }
   | { kind: 'outliers' }
-  | { kind: 'rank' };
+  | { kind: 'fix'; key: FixMetric; target: number; maxRounds: number; protect: boolean }
+  | { kind: 'precedent'; labels: Record<number, PixelLabel>; floorH: number };
 
 export interface JobInput {
   S: DesignParams;
@@ -62,7 +65,6 @@ export interface JobOutput {
   img?: ImageState | null;
   result?: Computed;
   message?: string;
-  rank?: CityRank[];
   compareAll?: CompareAllRow[];
   pareto?: ParetoPoint[];
   sensitivity?: Sensitivity;
@@ -71,9 +73,12 @@ export interface JobOutput {
   knn?: KnnResult;
   surrogate?: { sur: Surrogate; doe: Doe };
   outliers?: OutlierResult;
+  fix?: FixResult;
+  precedent?: PrecedentResult;
 }
 
-export type Progress = (fraction: number, message?: string) => void;
+/** `data` carries live points for jobs that chart their progress (fix). */
+export type Progress = (fraction: number, message?: string, data?: unknown) => void;
 
 /** Expected physics evaluations per job, for progress bars. */
 const EXPECTED: Partial<Record<Job['kind'], number>> = {
@@ -90,12 +95,23 @@ const EXPECTED: Partial<Record<Job['kind'], number>> = {
 };
 
 export async function runJob(job: Job, input: JobInput, progress: Progress): Promise<JobOutput> {
-  const ctx = createCtx({ ...input.S, ov: { ...input.S.ov } }, input.seed != null ? mulberry32(input.seed) : Math.random);
+  const ctx = createCtx(
+    { ...input.S, ov: { ...input.S.ov } },
+    input.seed != null ? mulberry32(input.seed) : Math.random,
+  );
   ctx.osm = { boxes: input.osm.boxes.map((b) => [...b] as Box6), src: input.osm.src };
   ctx.xt = input.xt;
   computeDesign(ctx);
   const expected =
-    job.kind === 'pareto' ? job.n : job.kind === 'bo' ? 9 + job.nIt : job.kind === 'knn' ? job.k * 17 : EXPECTED[job.kind] || 0;
+    job.kind === 'pareto'
+      ? job.n
+      : job.kind === 'bo'
+        ? 9 + job.nIt
+        : job.kind === 'knn'
+          ? job.k * 17
+          : job.kind === 'fix'
+            ? 0
+            : EXPECTED[job.kind] || 0;
   let calls = 0;
   if (expected) ctx.onCalc = () => progress(Math.min(0.99, ++calls / expected));
   const o = { onProgress: (m: string, f: number) => progress(f, m) };
@@ -107,8 +123,6 @@ export async function runJob(job: Job, input: JobInput, progress: Progress): Pro
   switch (job.kind) {
     case 'compute':
       return done();
-    case 'rank':
-      return { rank: rankCities(ctx) };
     case 'optimize':
       return done({ message: runOptimize(ctx, { useBo: job.useBo }) });
     case 'kinetic':
@@ -123,7 +137,12 @@ export async function runJob(job: Job, input: JobInput, progress: Progress): Pro
       return done({ message: optimizeMetric(ctx, job.key) });
     case 'compareAll':
       // Metrics carry a closure (df); pack them so they survive structured clone.
-      return { compareAll: (await compareAll(ctx, o)).map((r) => ({ ...r, m: packMetrics(r.m) as unknown as CompareAllRow['m'] })) };
+      return {
+        compareAll: (await compareAll(ctx, o)).map((r) => ({
+          ...r,
+          m: packMetrics(r.m) as unknown as CompareAllRow['m'],
+        })),
+      };
     case 'pareto':
       return { pareto: await paretoSample(ctx, job.n, o) };
     case 'sensitivity':
@@ -144,6 +163,38 @@ export async function runJob(job: Job, input: JobInput, progress: Progress): Pro
       const img = ctx.S.img;
       computeDesign(ctx);
       return { ...done({ message: msg }), img };
+    }
+    case 'fix': {
+      const max = job.maxRounds * 36;
+      const fix = fixMetric(ctx, {
+        key: job.key,
+        target: job.target,
+        maxRounds: job.maxRounds,
+        protect: job.protect,
+        onEval: (p) => progress(Math.min(0.99, (p.i + 1) / max), 'Round ' + p.round + ' of ' + job.maxRounds, p),
+      });
+      return done({ fix, message: fix.message });
+    }
+    case 'precedent': {
+      const src = ctx.S.imgPend ?? ctx.S.img;
+      if (!src) return { message: 'Load a photo first.' };
+      progress(0.1, 'Reading the facade structure…');
+      const r = analyzePrecedent(src.hi ?? src, { labels: job.labels, floorH: job.floorH, S: ctx.S });
+      progress(0.7, 'Rebuilding the facade…');
+      Object.assign(ctx.S, {
+        w: +r.w.toFixed(2),
+        h: +r.h.toFixed(2),
+        polyN: null,
+        mat: r.mat,
+        components: r.components,
+        ov: {},
+      });
+      computeDesign(ctx);
+      const kept = r.elements.map((e) => e.kind.toLowerCase()).join(', ');
+      return done({
+        precedent: r,
+        message: `Rebuilt from the photo: ${kept}. Front-view match: openings ${(r.iou * 100).toFixed(0)} %, colour ΔE ${r.dE.toFixed(1)}.`,
+      });
     }
     case 'outliers':
       if (!ctx.S.epw) return { message: 'Load a .epw weather file first.' };

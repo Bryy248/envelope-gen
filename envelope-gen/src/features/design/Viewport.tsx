@@ -1,4 +1,15 @@
-import { Brush, Eraser, Grid3x3, MousePointer2, Plus, Redo2, Ruler, SquareDashedMousePointer, Undo2, X } from 'lucide-react';
+import {
+  Brush,
+  Eraser,
+  Grid3x3,
+  MousePointer2,
+  Plus,
+  Redo2,
+  Ruler,
+  SquareDashedMousePointer,
+  Undo2,
+  X,
+} from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Check, PillTabs } from '../../components/ui';
 import { sunPos } from '../../core/climate/sun';
@@ -13,6 +24,9 @@ import { useDesign, useHistory, useResult, useUi } from '../../state/stores';
 import { ALL_MODES, makeView, viewDim, viewMode, type OverlayMode } from '../../state/view';
 import { drawElevation, type ElevationView } from '../../render/elevation2d';
 import { Viewport3D, webglAvailable, type CameraPreset } from '../../render/viewport3d';
+import { FlowLayer } from '../../render/flow3d';
+import { useCfd } from '../../state/cfd';
+import { CfdPanel, FlowLegend } from './CfdPanel';
 
 const LEG: Partial<Record<OverlayMode, string>> = {
   heat: 'Heat map: blue = low absorbed solar load, red = high. Higher albedo cools solid areas.',
@@ -25,7 +39,12 @@ const LEG: Partial<Record<OverlayMode, string>> = {
 function scaleOf(kind: OverlayMode): { stops: string[]; lo: string; hi: string } | null {
   if (kind === 'plain') return null;
   if (kind === 'worst') return { stops: [...Object.values(WORST_COLORS), OK_COLOR], lo: 'issue', hi: 'in range' };
-  if (kind === 'heat' || kind === 'wind') return { stops: [0, 0.25, 0.5, 0.75, 1].map(heatCol), lo: kind === 'heat' ? 'low' : 'suction', hi: kind === 'heat' ? 'high' : 'pressure' };
+  if (kind === 'heat' || kind === 'wind')
+    return {
+      stops: [0, 0.25, 0.5, 0.75, 1].map(heatCol),
+      lo: kind === 'heat' ? 'low' : 'suction',
+      hi: kind === 'heat' ? 'high' : 'pressure',
+    };
   if (kind === 'runoff') return { stops: [0, 0.5, 1].map(runoffCol), lo: 'dry', hi: 'wet' };
   const l = LAYERS[kind as LayerKey];
   return { stops: Array.from({ length: 9 }, (_v, i) => l.pal(i / 8)), lo: l.lo, hi: l.hi };
@@ -54,7 +73,14 @@ export function Viewport() {
   const view = useRef<ElevationView | null>(null);
   const [width, setWidth] = useState(600);
   const [selRect, setSelRect] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null);
-  const gl = useRef(typeof document !== 'undefined' && webglAvailable());
+  // lazy: probing creates a WebGL context, which must not happen on every render
+  const [glOk] = useState(() => typeof document !== 'undefined' && webglAvailable());
+  const gl = useRef(glOk);
+  const flow = useRef<FlowLayer | null>(null);
+  const cfd = useCfd();
+  const cfdLayer = show3d && gl.current && (kind === 'wind' || kind === 'heat') ? kind : null;
+  const cfdField = cfdLayer === 'heat' ? cfd.field.heat : cfd.field.wind;
+  const [flowRange, setFlowRange] = useState<{ lo: number; hi: number } | null>(null);
 
   useLayoutEffect(() => {
     const el = wrap2.current;
@@ -86,17 +112,44 @@ export function Viewport() {
   }, [show3d, kind, rev]);
   useEffect(
     () => () => {
+      flow.current?.dispose();
+      flow.current = null;
       v3.current?.dispose();
       v3.current = null;
+      useCfd.getState().set({ overlay: null });
     },
     [],
   );
   useEffect(() => {
     if (!show3d && v3.current) {
+      flow.current?.dispose();
+      flow.current = null;
       v3.current.dispose();
       v3.current = null;
     }
   }, [show3d]);
+
+  // CFD preview: run while the 3D Wind or Heat layer is shown, draw each streamed frame
+  useEffect(() => {
+    useCfd.getState().set({ overlay: cfdLayer });
+  }, [cfdLayer]);
+  useEffect(() => {
+    if (!cfdLayer || !v3.current || !cfd.frame) {
+      flow.current?.hide();
+      setFlowRange(null);
+      return;
+    }
+    if (!flow.current) flow.current = new FlowLayer(v3.current);
+    flow.current.setFrame(cfd.frame.plan, cfd.frame.section, {
+      field: cfdField,
+      cvd: cfd.cvd,
+      particles: cfd.particles,
+      streams: cfd.streams,
+      wdx: Math.sin((S.wd - S.az) * (Math.PI / 180)),
+      wdy: -Math.cos((S.wd - S.az) * (Math.PI / 180)),
+    });
+    setFlowRange({ ...flow.current.range });
+  }, [cfdLayer, cfd.frame, cfdField, cfd.cvd, cfd.particles, cfd.streams, S.wd, S.az]);
 
   // kinetic day animation (legacy `kinPlay`): poses blades without a full recompute
   useEffect(() => {
@@ -116,7 +169,8 @@ export function Viewport() {
         engine.SUN = sunPos(s.lat, DESIGN_DAYS[s.mon][1], s.hr);
         if (engine.B && engine.B.kin) {
           kinPose(engine, engine.B, true);
-          if (cv.current && view.current) view.current = drawElevation(cv.current, engine, { width, kind, selection: new Set(), selRect: null });
+          if (cv.current && view.current)
+            view.current = drawElevation(cv.current, engine, { width, kind, selection: new Set(), selRect: null });
           v3.current?.sunTo(engine);
         }
       }
@@ -207,9 +261,16 @@ export function Viewport() {
         : ''
       : LEG[kind] || LAYERS[kind as LayerKey]?.info || '';
   const scale = scaleOf(kind);
-  const alt = M ? `Facade elevation, ${kind === 'plain' ? 'plain' : kind + ' overlay'}. OTTV ${M.ottv.toFixed(1)} W/m², sDA ${M.sDA.toFixed(0)}%, mean open ${B ? (B.oavg * 100).toFixed(0) : '–'}%.` : 'Facade elevation';
+  const alt = M
+    ? `Facade elevation, ${kind === 'plain' ? 'plain' : kind + ' overlay'}. OTTV ${M.ottv.toFixed(1)} W/m², sDA ${M.sDA.toFixed(0)}%, mean open ${B ? (B.oavg * 100).toFixed(0) : '–'}%.`
+    : 'Facade elevation';
   const brushBtn = (b: typeof brush, icon: React.ReactNode, label: string) => (
-    <button type="button" className={'btn small' + (brush === b ? ' on' : '')} aria-pressed={brush === b} onClick={() => useUi.getState().set({ brush: b, selection: b === 'select' ? selection : [] })}>
+    <button
+      type="button"
+      className={'btn small' + (brush === b ? ' on' : '')}
+      aria-pressed={brush === b}
+      onClick={() => useUi.getState().set({ brush: b, selection: b === 'select' ? selection : [] })}
+    >
       {icon} {label}
     </button>
   );
@@ -226,7 +287,12 @@ export function Viewport() {
           onChange={(d) => setView(d, kind)}
         />
         <Check label="2D + 3D together" checked={split} onChange={(v) => useDesign.getState().set({ split: v })} />
-        <button type="button" className="btn small primary" onClick={() => void saveVariant()} style={{ marginLeft: 'auto' }}>
+        <button
+          type="button"
+          className="btn small primary"
+          onClick={() => void saveVariant()}
+          style={{ marginLeft: 'auto' }}
+        >
           <Plus size={16} strokeWidth={1.5} /> Save variant
         </button>
       </div>
@@ -242,16 +308,40 @@ export function Viewport() {
               {brushBtn('open', <Eraser size={16} strokeWidth={1.5} />, 'Open brush')}
               {brushBtn('solid', <Brush size={16} strokeWidth={1.5} />, 'Solid brush')}
               {brushBtn('select', <SquareDashedMousePointer size={16} strokeWidth={1.5} />, 'Select group')}
-              <button type="button" className="btn small icon" title="Undo brush" aria-label="Undo brush" disabled={!canUndo} onClick={ovUndo}>
+              <button
+                type="button"
+                className="btn small icon"
+                title="Undo brush"
+                aria-label="Undo brush"
+                disabled={!canUndo}
+                onClick={ovUndo}
+              >
                 <Undo2 size={16} strokeWidth={1.5} />
               </button>
-              <button type="button" className="btn small icon" title="Redo brush" aria-label="Redo brush" disabled={!canRedo} onClick={ovRedo}>
+              <button
+                type="button"
+                className="btn small icon"
+                title="Redo brush"
+                aria-label="Redo brush"
+                disabled={!canRedo}
+                onClick={ovRedo}
+              >
                 <Redo2 size={16} strokeWidth={1.5} />
               </button>
-              <button type="button" className={'btn small' + (S.showDims ? ' on' : '')} aria-pressed={S.showDims} onClick={() => useDesign.getState().set({ showDims: !S.showDims })}>
+              <button
+                type="button"
+                className={'btn small' + (S.showDims ? ' on' : '')}
+                aria-pressed={S.showDims}
+                onClick={() => useDesign.getState().set({ showDims: !S.showDims })}
+              >
                 <Ruler size={16} strokeWidth={1.5} /> Dimensions
               </button>
-              <button type="button" className={'btn small' + (S.showGrid ? ' on' : '')} aria-pressed={S.showGrid} onClick={() => useDesign.getState().set({ showGrid: !S.showGrid })}>
+              <button
+                type="button"
+                className={'btn small' + (S.showGrid ? ' on' : '')}
+                aria-pressed={S.showGrid}
+                onClick={() => useDesign.getState().set({ showGrid: !S.showGrid })}
+              >
                 <Grid3x3 size={16} strokeWidth={1.5} /> Module grid
               </button>
             </div>
@@ -269,7 +359,12 @@ export function Viewport() {
                 <button type="button" className="btn small" onClick={() => applySelection('clear')}>
                   Clear overrides
                 </button>
-                <button type="button" className="btn small icon" aria-label="Clear selection" onClick={() => useUi.getState().set({ selection: [] })}>
+                <button
+                  type="button"
+                  className="btn small icon"
+                  aria-label="Clear selection"
+                  onClick={() => useUi.getState().set({ selection: [] })}
+                >
                   <X size={16} strokeWidth={1.5} />
                 </button>
               </div>
@@ -286,7 +381,11 @@ export function Viewport() {
               />
               {scale && <ScalePill {...scale} />}
             </div>
-            {split && <p className="sublabel">2D · {kind === 'plain' ? 'Elevation' : ALL_MODES.find((m) => m[0] === kind)?.[1]}</p>}
+            {split && (
+              <p className="sublabel">
+                2D · {kind === 'plain' ? 'Elevation' : ALL_MODES.find((m) => m[0] === kind)?.[1]}
+              </p>
+            )}
           </div>
         )}
         {show3d && (
@@ -324,12 +423,21 @@ export function Viewport() {
                   e.preventDefault();
                 }}
               >
-                {scale && <ScalePill {...scale} />}
+                {cfdLayer && flowRange ? (
+                  <FlowLegend field={cfdField} cvd={cfd.cvd} lo={flowRange.lo} hi={flowRange.hi} />
+                ) : (
+                  scale && <ScalePill {...scale} />
+                )}
               </div>
             ) : (
               <p className="empty">3D needs WebGL, which this browser has turned off. The 2D elevation still works.</p>
             )}
-            <p className="sublabel">{split ? '3D · ' + (kind === 'plain' ? 'Plain' : kind + ' map') : 'Drag to orbit, scroll to zoom. Shadows follow the design sun.'}</p>
+            <p className="sublabel">
+              {split
+                ? '3D · ' + (kind === 'plain' ? 'Plain' : kind + ' map')
+                : 'Drag to orbit, scroll to zoom. Shadows follow the design sun.'}
+            </p>
+            {cfdLayer && <CfdPanel layer={cfdLayer} />}
           </div>
         )}
       </div>

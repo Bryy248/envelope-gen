@@ -11,7 +11,9 @@ import { lhs } from '../../src/core/ml/bo';
 import { syntheticEPW } from '../golden/fixtures.mjs';
 
 const finite = (o: Record<string, unknown>) =>
-  Object.entries(o).filter(([, v]) => typeof v === 'number' && !Number.isFinite(v)).map(([k]) => k);
+  Object.entries(o)
+    .filter(([, v]) => typeof v === 'number' && !Number.isFinite(v))
+    .map(([k]) => k);
 
 describe('core edge cases', () => {
   it.each([0, 100])('WWR %i gives finite results', (wwr) => {
@@ -21,9 +23,21 @@ describe('core edge cases', () => {
   });
   it('rejects a degenerate outline and keeps the params', () => {
     const S = defaultParams();
-    expect(applyPoly(S, [[0, 0], [0.5, 0], [0.5, 0.5]])).toBe(false);
+    expect(
+      applyPoly(S, [
+        [0, 0],
+        [0.5, 0],
+        [0.5, 0.5],
+      ]),
+    ).toBe(false);
     expect(S.polyN).toBeNull();
-    expect(applyPoly(S, [[0, 0], [10, 0], [5, 8]])).toBe(true);
+    expect(
+      applyPoly(S, [
+        [0, 0],
+        [10, 0],
+        [5, 8],
+      ]),
+    ).toBe(true);
     expect(computeDesign(createCtx(S)).ottv).toBeGreaterThan(0);
   });
   it('rejects broken EPW files with a clear message', () => {

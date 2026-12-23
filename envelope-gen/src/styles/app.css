@@ -118,9 +118,13 @@ table,
     linear-gradient(black, black) no-clip subtract,
     linear-gradient(to right, black, transparent) 0 0 / var(--fade-start) 100% no-repeat no-clip,
     linear-gradient(to right, transparent, black) 100% 0 / var(--fade-end) 100% no-repeat no-clip;
-  animation: reveal-fade-start linear both, hide-fade-end linear both;
+  animation:
+    reveal-fade-start linear both,
+    hide-fade-end linear both;
   animation-timeline: scroll(self inline);
-  animation-range: 0 var(--fade-size), calc(100% - var(--fade-size)) 100%;
+  animation-range:
+    0 var(--fade-size),
+    calc(100% - var(--fade-size)) 100%;
 }
 @keyframes reveal-fade-start {
   to {
@@ -319,11 +323,20 @@ table,
   .studio {
     grid-template-columns: 320px minmax(0, 1fr);
   }
+  /* results go under the viewport, beside the sticky left rail (spanning full width let the rail cover them) */
+  .studio > .rail-left {
+    grid-row: 1 / span 2;
+  }
   .studio > .rail-right {
-    grid-column: 1 / -1;
+    grid-column: 2;
   }
 }
 @media (max-width: 900px) {
+  .studio > .rail-left,
+  .studio > .rail-right {
+    grid-row: auto;
+    grid-column: auto;
+  }
   .studio {
     grid-template-columns: 1fr;
   }
@@ -730,7 +743,8 @@ textarea.input {
 }
 .split {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  /* minmax(0, …): the 3D canvas must not hold a column open at its old width */
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: var(--space-3);
 }
 @media (max-width: 900px) {
@@ -747,6 +761,8 @@ textarea.input {
 }
 .view3d canvas {
   display: block;
+  width: 100% !important;
+  height: 100% !important;
 }
 .view3d:focus-visible {
   outline: 2px solid var(--blue);
@@ -1007,4 +1023,489 @@ dialog.dlg .card {
 }
 .spark {
   vertical-align: middle;
+}
+
+/* ---------------- Find a passing option (v2) */
+.fix {
+  display: grid;
+  gap: var(--space-3);
+}
+.fix-chart {
+  width: 100%;
+  height: auto;
+  background: var(--bg-raised);
+  border-radius: var(--radius-inner);
+}
+.fix-pass {
+  fill: rgba(111, 214, 168, 0.14);
+}
+.fix-target {
+  stroke: var(--green);
+  stroke-width: 1.5;
+  stroke-dasharray: 6 4;
+}
+.fix-start {
+  stroke: var(--text-muted);
+  stroke-width: 1;
+  stroke-dasharray: 2 4;
+}
+.fix-round {
+  stroke: var(--line);
+}
+.fix-dot {
+  fill: var(--text-muted);
+  opacity: 0.7;
+}
+.fix-dot.ok {
+  fill: var(--green);
+  opacity: 1;
+}
+.fix-best {
+  fill: none;
+  stroke: var(--blue);
+  stroke-width: 2;
+}
+.fix-tl,
+.fix-ax {
+  fill: var(--text-muted);
+  font: 11px var(--font-ui);
+}
+.fix-tl {
+  fill: var(--green);
+}
+.fix-status {
+  margin: 0;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.fix-settings {
+  gap: var(--space-4);
+  flex-wrap: wrap;
+}
+.fix-rounds {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: 13px;
+}
+.fix-rounds input {
+  width: 64px;
+  background: var(--bg-raised);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-small);
+  padding: 4px 8px;
+}
+.fix-side ul {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+  font-size: 13px;
+}
+.fix-side li {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  gap: var(--space-3);
+  align-items: center;
+  font-variant-numeric: tabular-nums;
+}
+.fix-side li.worse {
+  color: var(--red);
+}
+.fix-opts {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: var(--space-3);
+}
+.fix-opt {
+  display: grid;
+  gap: 4px;
+  justify-items: start;
+  padding: var(--space-3);
+  background: var(--bg-raised);
+  border-radius: var(--radius-inner);
+  border: 1px solid transparent;
+  font-size: 13px;
+}
+.fix-opt.on {
+  border-color: var(--blue);
+}
+.fix-opt img {
+  border-radius: var(--radius-small);
+  max-width: 100%;
+}
+.tile.fail .fix-go {
+  color: var(--blue);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+/* ---------------- CFD preview (v2) */
+.flow-legend {
+  position: absolute;
+  right: 12px;
+  top: 12px;
+  display: grid;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: var(--radius-small);
+  background: rgba(15, 26, 46, 0.85);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+.flow-unit {
+  color: var(--text-muted);
+}
+.flow-bar {
+  display: flex;
+  gap: 6px;
+  height: 150px;
+}
+.flow-bar i {
+  width: 12px;
+  border-radius: 3px;
+  display: block;
+}
+.flow-bar span {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+.flow-bar b {
+  font-weight: 400;
+  line-height: 1;
+}
+.cfd-panel {
+  display: grid;
+  gap: var(--space-3);
+  margin-top: var(--space-3);
+  padding: var(--space-4);
+  background: var(--bg-raised);
+  border-radius: var(--radius-inner);
+}
+.cfd-status {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------------- Facade components (v2) */
+.comp-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--space-3);
+}
+.comp-item {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  background: var(--bg-raised);
+  border-radius: var(--radius-inner);
+  font-size: 13px;
+}
+.comp-item.off {
+  opacity: 0.6;
+}
+.comp-item b {
+  font-weight: 500;
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.comp-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px var(--space-3);
+}
+.comp-num {
+  display: grid;
+  gap: 2px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+.comp-num span {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--text);
+}
+.comp-num input {
+  width: 100%;
+  min-width: 0;
+  background: var(--bg-card);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-small);
+  padding: 3px 6px;
+  font-variant-numeric: tabular-nums;
+}
+.comp-color {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.comp-color input {
+  width: 40px;
+  height: 24px;
+  border: 0;
+  background: none;
+  padding: 0;
+}
+.comp-assumed {
+  color: var(--amber);
+}
+
+/* ---------------- Precedent report (v2) */
+.precedent {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  background: var(--bg-raised);
+  border-radius: var(--radius-inner);
+  font-size: 13px;
+}
+.precedent-list {
+  margin: 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 4px;
+}
+.precedent-list b {
+  font-weight: 500;
+}
+.precedent-clusters {
+  display: grid;
+  gap: 6px;
+}
+.precedent-cluster {
+  display: grid;
+  grid-template-columns: 20px 40px 1fr;
+  gap: 8px;
+  align-items: center;
+  font-variant-numeric: tabular-nums;
+}
+.precedent-cluster i {
+  width: 20px;
+  height: 20px;
+  border-radius: 4px;
+  display: block;
+}
+
+/* ---------------- Sub-view tabs (ARIA tabs + focusgroup) */
+.subtabs {
+  display: grid;
+}
+.subtab-list {
+  display: flex;
+  gap: var(--space-2);
+  overflow-x: auto;
+  scrollbar-width: none;
+  /* room for the focus outline inside the scroller */
+  padding: 4px;
+  margin: -4px -4px var(--space-4);
+}
+.subtab-list [role='tab'] {
+  position: relative;
+  flex: none;
+  border: 0;
+  background: none;
+  color: var(--text-muted);
+  font: 500 15px/20px var(--font-ui);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-small);
+  cursor: pointer;
+}
+.subtab-list [role='tab'][aria-selected='true'] {
+  color: var(--text);
+}
+/* the selected tab is marked by shape, not colour alone; a border survives forced-colours mode */
+.subtab-list [role='tab'][aria-selected='true']::after {
+  content: '';
+  position: absolute;
+  inset: auto var(--space-3) 0;
+  border-block-end: 3px solid var(--blue);
+}
+/* every panel in one grid cell: hidden="until-found" panels still take part in layout */
+.subtabs > .subtab-panel {
+  grid-area: 2 / 1;
+}
+/* a hidden panel shares the cell, so it must not catch clicks meant for the visible one */
+.subtabs > .subtab-panel[hidden] {
+  pointer-events: none;
+}
+.subtabs > .subtab-panel:not([hidden]) {
+  position: relative;
+  z-index: 1;
+}
+
+/* ---------------- Ground truth (v2) */
+.gt-summary {
+  margin: 0 0 var(--space-3);
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 6px;
+  font-size: 14px;
+}
+.gt-stages {
+  margin: 0;
+  padding-left: 20px;
+  display: grid;
+  gap: var(--space-2);
+  font-size: 13px;
+}
+.gt-stages ul {
+  margin: 4px 0 0;
+  padding-left: 16px;
+  font-variant-numeric: tabular-nums;
+}
+.gt-group {
+  border-top: 1px solid var(--line);
+  padding: var(--space-2) 0;
+}
+.gt-group > summary {
+  cursor: pointer;
+  font-weight: 500;
+  padding: var(--space-2) 0;
+}
+.gt-steps {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: var(--space-3);
+}
+.gt-step {
+  display: grid;
+  gap: 4px;
+  padding: var(--space-3);
+  background: var(--bg-raised);
+  border-radius: var(--radius-inner);
+  font-size: 13px;
+  scroll-margin-top: 90px;
+}
+.gt-step:target {
+  outline: 2px solid var(--blue);
+}
+.gt-head {
+  display: flex;
+  gap: var(--space-3);
+  align-items: baseline;
+  flex-wrap: wrap;
+}
+.gt-head b {
+  font-weight: 500;
+  flex: 1 1 200px;
+}
+.gt-val {
+  font-variant-numeric: tabular-nums;
+}
+.gt-check.ok {
+  color: var(--green);
+}
+.gt-check.bad {
+  color: var(--amber);
+}
+.gt-formula {
+  font:
+    12px/18px ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    monospace;
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+.gt-formula.subst {
+  color: var(--text);
+}
+.gt-inputs {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  font-variant-numeric: tabular-nums;
+}
+.gt-inputs a {
+  color: var(--blue);
+}
+.gt-inputs small {
+  color: var(--text-muted);
+}
+.gt-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  margin-top: var(--space-2);
+}
+.gt-table th,
+.gt-table td {
+  text-align: left;
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--line);
+}
+.gt-table th[scope='row'] {
+  font-weight: 400;
+  color: var(--text-muted);
+}
+
+/* ---------------- OTTV trend */
+.trend {
+  display: grid;
+  gap: 2px;
+  margin: 4px 0 6px;
+}
+.trend-svg {
+  width: 100%;
+  max-width: 260px;
+  height: 40px;
+}
+.trend-line {
+  fill: none;
+  stroke: var(--blue);
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+.trend-area {
+  fill: rgba(127, 168, 255, 0.12);
+}
+.trend-dot {
+  fill: var(--blue);
+}
+.trend-limit {
+  stroke: var(--text-muted);
+  stroke-dasharray: 3 4;
+  stroke-width: 1;
+}
+.trend-empty {
+  stroke: var(--line);
+  stroke-dasharray: 4 4;
+}
+.trend-note {
+  margin: 0;
+  font-size: 12px;
+}
+.trend-chg {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.trend-chg.down {
+  color: var(--green);
+}
+.trend-chg.up {
+  color: var(--red);
+}
+.trend-chg.flat {
+  color: var(--text-muted);
 }

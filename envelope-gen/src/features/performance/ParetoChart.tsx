@@ -143,7 +143,9 @@ export function ParetoChart() {
       <canvas
         ref={cv}
         role="img"
-        aria-label={pts.length ? `${pts.length} designs plotted, ${fr.length} on the Pareto front.` : 'No designs explored yet.'}
+        aria-label={
+          pts.length ? `${pts.length} designs plotted, ${fr.length} on the Pareto front.` : 'No designs explored yet.'
+        }
         style={{ cursor: 'pointer' }}
         onMouseMove={(e) => setHov(pick(e))}
         onMouseLeave={() => setHov(-1)}
@@ -156,12 +158,16 @@ export function ParetoChart() {
         }}
       />
       {hp && geo.current && (
-        <div className="tip" style={{ left: Math.min(geo.current.px(hp.ottv) - 12, w - 260), top: geo.current.py(hp[my.k]) - 58 }}>
+        <div
+          className="tip"
+          style={{ left: Math.min(geo.current.px(hp.ottv) - 12, w - 260), top: geo.current.py(hp[my.k]) - 58 }}
+        >
           {tipOf(hp)}. Click to apply.
         </div>
       )}
       <p className="note">
-        Blue line = Pareto front (non-dominated designs). Amber diamond = current design. {sel >= 0 && pts[sel] ? 'Applied: ' + tipOf(pts[sel]) + '.' : 'Click any point to apply it.'}
+        Blue line = Pareto front (non-dominated designs). Amber diamond = current design.{' '}
+        {sel >= 0 && pts[sel] ? 'Applied: ' + tipOf(pts[sel]) + '.' : 'Click any point to apply it.'}
       </p>
     </div>
   );

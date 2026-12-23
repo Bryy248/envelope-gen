@@ -104,7 +104,23 @@ export function mlParams(S: DesignParams): ParamRange[] {
 
 /** Features used by PCA. Legacy `PFEAT` after v5 appended the typology keys. */
 export const PFEAT: string[] = (() => {
-  const f = ['open', 'depth', 'angle', 'thick', 'sz', 'gv', 'cl', 'asp', 'wwr', 'alb', 'kdepth', 'kang', 'kdl', 'kcl', 'kaper'];
+  const f = [
+    'open',
+    'depth',
+    'angle',
+    'thick',
+    'sz',
+    'gv',
+    'cl',
+    'asp',
+    'wwr',
+    'alb',
+    'kdepth',
+    'kang',
+    'kdl',
+    'kcl',
+    'kaper',
+  ];
   NEW_TYPOLOGIES.forEach((t) => TYML[t].forEach(([k]) => (f.includes(k) ? 0 : f.push(k))));
   return f;
 })();
@@ -254,7 +270,10 @@ export async function boRun(ctx: Ctx, nIt: number, o?: JobOptions): Promise<BoSt
     const nx = boNext(m, y[bi], d, X[bi], ctx.rng);
     add(nx.u);
     if (t % 2) {
-      o?.onProgress?.(`Iteration ${t + 1}/${nIt}, best score ${Math.max(...y).toFixed(3)}`, 0.1 + (0.9 * (t + 1)) / nIt);
+      o?.onProgress?.(
+        `Iteration ${t + 1}/${nIt}, best score ${Math.max(...y).toFixed(3)}`,
+        0.1 + (0.9 * (t + 1)) / nIt,
+      );
       await o?.tick?.();
     }
   }

@@ -24,7 +24,11 @@ export class JobCancelled extends Error {
 }
 
 /** Run a job in the worker (or inline when workers are unavailable, e.g. in tests). */
-export function runInWorker(job: Job, input: JobInput, onProgress: (f: number, m?: string) => void): Promise<JobOutput> {
+export function runInWorker(
+  job: Job,
+  input: JobInput,
+  onProgress: (f: number, m?: string, d?: unknown) => void,
+): Promise<JobOutput> {
   const a = ensure();
   if (!a) return runJob(job, input, onProgress);
   return new Promise<JobOutput>((resolve, reject) => {

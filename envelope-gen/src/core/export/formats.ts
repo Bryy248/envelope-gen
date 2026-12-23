@@ -1,5 +1,6 @@
 // File writers. Hand-written like the legacy file so the output stays byte-identical.
 // Legacy composed `dxfStr`, `svgStr`, `jsonStr`, `pdf`, `objStr` (+ `kinObjStr`), `csvStr`, `panelCsv`.
+import { accessoryMeshes } from '../geometry/components';
 import * as THREE from 'three';
 import { R } from '../../lib/math';
 import type { Ctx } from '../context';
@@ -134,7 +135,17 @@ export function jsonStr(ctx: Ctx): string {
   o.schema = {
     name: 'envelope-g',
     version: '1.3',
-    units: { length: 'm', area: 'm²', energy: 'kWh', eui: 'kWh/m²·yr', ottv: 'W/m²', pressure: 'kPa', temperature: '°C', cost: 'USD', mass: 'ton' },
+    units: {
+      length: 'm',
+      area: 'm²',
+      energy: 'kWh',
+      eui: 'kWh/m²·yr',
+      ottv: 'W/m²',
+      pressure: 'kPa',
+      temperature: '°C',
+      cost: 'USD',
+      mass: 'ton',
+    },
     note: 'building.* holds envelope, glazing, structure and 360° data; typology.* holds the active facade typology.',
   };
   if (M.comfort) {
@@ -173,7 +184,9 @@ export function pdfStr(ctx: Ctx): string {
   const add = (list: FxPoly[], rg: string) => {
     c += rg + '\n';
     list.forEach((o) => {
-      c += o.p.map((q, i) => f(20 + q[0] * s) + ' ' + f(20 + (S.h - q[1]) * s) + (i ? ' l' : ' m')).join('\n') + (o.p.length > 2 ? '\nh S\n' : '\nS\n');
+      c +=
+        o.p.map((q, i) => f(20 + q[0] * s) + ' ' + f(20 + (S.h - q[1]) * s) + (i ? ' l' : ' m')).join('\n') +
+        (o.p.length > 2 ? '\nh S\n' : '\nS\n');
     });
   };
   add(typologyPolys(ctx), '0 0.45 0.8 RG');
@@ -251,7 +264,10 @@ export function bladeGeometry(S: DesignParams, q: Cell): THREE.BufferGeometry {
 }
 
 function kinObjStr(S: DesignParams, B: Build): string {
-  const o = ['# Envelope G kinetic louvers (metres): one extruded blade per panel at the current design-sun angle', 'o louvers'];
+  const o = [
+    '# Envelope G kinetic louvers (metres): one extruded blade per panel at the current design-sun angle',
+    'o louvers',
+  ];
   let n = 0;
   B.cells.forEach((q) => {
     if (q.out) return;
@@ -261,7 +277,8 @@ function kinObjStr(S: DesignParams, B: Build): string {
     g.rotateX(-q.theta! * R);
     g.translate(cx, cy, 0.18);
     const ps = g.attributes.position;
-    for (let i = 0; i < ps.count; i++) o.push(`v ${ps.getX(i).toFixed(4)} ${ps.getY(i).toFixed(4)} ${ps.getZ(i).toFixed(4)}`);
+    for (let i = 0; i < ps.count; i++)
+      o.push(`v ${ps.getX(i).toFixed(4)} ${ps.getY(i).toFixed(4)} ${ps.getZ(i).toFixed(4)}`);
     for (let i = 0; i < ps.count; i += 3) o.push(`f ${n + i + 1} ${n + i + 2} ${n + i + 3}`);
     n += ps.count;
     g.dispose();
@@ -278,7 +295,8 @@ export function objStr(ctx: Ctx): string {
     const o = ['# Envelope G facade (metres)', 'o facade'];
     const g = screenGeometry(S, B),
       p = g.attributes.position;
-    for (let i = 0; i < p.count; i++) o.push(`v ${p.getX(i).toFixed(4)} ${p.getY(i).toFixed(4)} ${p.getZ(i).toFixed(4)}`);
+    for (let i = 0; i < p.count; i++)
+      o.push(`v ${p.getX(i).toFixed(4)} ${p.getY(i).toFixed(4)} ${p.getZ(i).toFixed(4)}`);
     for (let i = 0; i < p.count; i += 3) o.push(`f ${i + 1} ${i + 2} ${i + 3}`);
     g.dispose();
     s = o.join('\n');
@@ -301,6 +319,14 @@ export function objStr(ctx: Ctx): string {
     'SUBFRAME',
     framePolys(S).filter((o) => o.k !== 'anch'),
   );
+  // v2 accessory components (only present on composite designs, so legacy exports are unchanged)
+  for (const m of accessoryMeshes(S)) {
+    out.push('o COMPONENT_' + m.kind.toUpperCase() + '_' + m.id);
+    for (let i = 0; i < m.pos.length; i += 3)
+      out.push(`v ${m.pos[i].toFixed(4)} ${(S.h - m.pos[i + 1]).toFixed(4)} ${m.pos[i + 2].toFixed(4)}`);
+    for (let i = 0; i < m.pos.length / 3; i += 3) out.push(`f ${n + i + 1} ${n + i + 2} ${n + i + 3}`);
+    n += m.pos.length / 3;
+  }
   return out.join('\n');
 }
 
@@ -331,9 +357,17 @@ export function panelCsv(ctx: Ctx): string {
     ['wind', (c) => windVal(ctx, c)],
     ['runoff', (c) => runoffVal(ctx, c)],
   ];
-  let s = 'panel_i,panel_j,x_m,y_m,open_frac,out,' + (LAYER_KEYS as string[]).concat(extra.map((e) => e[0])).join(',') + '\n';
+  let s =
+    'panel_i,panel_j,x_m,y_m,open_frac,out,' + (LAYER_KEYS as string[]).concat(extra.map((e) => e[0])).join(',') + '\n';
   B.cells.forEach((c) => {
-    const row: (string | number)[] = [c.i, c.j, c.x.toFixed(3), c.y.toFixed(3), c.out ? '' : (1 - (c.o || 0)).toFixed(3), c.out ? 1 : 0];
+    const row: (string | number)[] = [
+      c.i,
+      c.j,
+      c.x.toFixed(3),
+      c.y.toFixed(3),
+      c.out ? '' : (1 - (c.o || 0)).toFixed(3),
+      c.out ? 1 : 0,
+    ];
     LAYER_KEYS.forEach((k) => row.push(c.out ? '' : layerVal(ctx, k, c).toFixed(3)));
     extra.forEach(([, f]) => row.push(c.out ? '' : f(c).toFixed(3)));
     s += row.map(q).join(',') + '\n';

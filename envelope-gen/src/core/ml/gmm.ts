@@ -9,8 +9,20 @@ export function texFeat(L: ArrayLike<number>, w: number, h: number): { gr: Float
   let gm = 1e-6;
   for (let y = 0; y < h; y++)
     for (let x = 0; x < w; x++) {
-      const gx = at(x + 1, y - 1) + 2 * at(x + 1, y) + at(x + 1, y + 1) - at(x - 1, y - 1) - 2 * at(x - 1, y) - at(x - 1, y + 1),
-        gy = at(x - 1, y + 1) + 2 * at(x, y + 1) + at(x + 1, y + 1) - at(x - 1, y - 1) - 2 * at(x, y - 1) - at(x + 1, y - 1),
+      const gx =
+          at(x + 1, y - 1) +
+          2 * at(x + 1, y) +
+          at(x + 1, y + 1) -
+          at(x - 1, y - 1) -
+          2 * at(x - 1, y) -
+          at(x - 1, y + 1),
+        gy =
+          at(x - 1, y + 1) +
+          2 * at(x, y + 1) +
+          at(x + 1, y + 1) -
+          at(x - 1, y - 1) -
+          2 * at(x, y - 1) -
+          at(x + 1, y - 1),
         m = Math.hypot(gx, gy);
       gr[y * w + x] = m;
       if (m > gm) gm = m;

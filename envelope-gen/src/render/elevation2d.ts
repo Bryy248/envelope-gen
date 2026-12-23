@@ -1,5 +1,6 @@
 // 2D elevation canvas. Legacy `draw2d` + `drawKin` + `fx2d` (v2) + `FX2DK` (v5) + sub-frame (v3) + selection,
 // dimensions and module grid (analysis-layer script), composed in the legacy order.
+import { drawComponents } from './elevationComponents';
 import { clamp, R } from '../lib/math';
 import type { Ctx } from '../core/context';
 import { MATERIALS, TYPOLOGY_NAMES, FACADE_TYPE_NAMES, type NewTypology } from '../core/data/tables';
@@ -236,7 +237,13 @@ function typologyPlain(g: CanvasRenderingContext2D, ctx: Ctx, k: number): void {
       g.fillStyle = 'rgba(255,255,255,.85)';
       for (let i = 0; i < nd; i++) {
         g.beginPath();
-        g.arc((x0 + 0.08 * w + hash(S.seed, ix, i, 51) * w * 0.84) * k, (y0 + 0.08 * h + hash(S.seed, ix, i, 53) * h * 0.84) * k, Math.max(0.8, 0.035 * k), 0, 7);
+        g.arc(
+          (x0 + 0.08 * w + hash(S.seed, ix, i, 51) * w * 0.84) * k,
+          (y0 + 0.08 * h + hash(S.seed, ix, i, 53) * h * 0.84) * k,
+          Math.max(0.8, 0.035 * k),
+          0,
+          7,
+        );
         g.fill();
       }
     });
@@ -300,7 +307,7 @@ function typologyIndexed(g: CanvasRenderingContext2D, ctx: Ctx, k: number, kd: O
 }
 
 /** Draw the elevation and return the view transform (for hit-testing clicks). */
-export function drawElevation(cv: HTMLCanvasElement, ctx: Ctx, opt: ElevationOptions): ElevationView {
+function drawElevationBase(cv: HTMLCanvasElement, ctx: Ctx, opt: ElevationOptions): ElevationView {
   const S = ctx.S,
     B = ctx.B!,
     kind = opt.kind;
@@ -504,7 +511,8 @@ export function drawElevation(cv: HTMLCanvasElement, ctx: Ctx, opt: ElevationOpt
     g.strokeStyle = T.blue;
     g.lineWidth = 1.5;
     B.cells.forEach((c) => {
-      if (opt.selection.has(c.i + ',' + c.j) && !c.out) g.strokeRect(c.x0 * k, (c.y - c.ch / 2) * k, (c.x1 - c.x0) * k, c.ch * k);
+      if (opt.selection.has(c.i + ',' + c.j) && !c.out)
+        g.strokeRect(c.x0 * k, (c.y - c.ch / 2) * k, (c.x1 - c.x0) * k, c.ch * k);
     });
   }
   if (S.showDims) drawDims(g, S.w, S.h, k);
@@ -653,4 +661,13 @@ export function pngBlob(ctx: Ctx): Promise<Blob> {
     }
     c.toBlob((b) => (b ? resolve(b) : reject(new Error('PNG encoding failed'))), 'image/png');
   });
+}
+
+/** Facade elevation; v2 zones and accessories are drawn over the base design. */
+export function drawElevation(cv: HTMLCanvasElement, ctx: Ctx, opt: ElevationOptions): ElevationView {
+  const v = drawElevationBase(cv, ctx, opt);
+  drawComponents(cv, ctx, v, (off, sub) =>
+    drawElevationBase(off, sub, { ...opt, selection: new Set(), selRect: null }),
+  );
+  return v;
 }

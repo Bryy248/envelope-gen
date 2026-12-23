@@ -5,7 +5,15 @@ import { clamp } from '../lib/math';
 import type { Ctx } from './context';
 import { ctxBlock, solarFactor } from './climate/irradiance';
 import { MASSING_DEFAULTS, TYPOLOGY_PRESETS } from './data/defaults';
-import { FACADE_TYPES, MATERIALS, MATERIAL_KEYS, MOTIFS, MOTIF_KEYS, type FacadeType, type NewTypology } from './data/tables';
+import {
+  FACADE_TYPES,
+  MATERIALS,
+  MATERIAL_KEYS,
+  MOTIFS,
+  MOTIF_KEYS,
+  type FacadeType,
+  type NewTypology,
+} from './data/tables';
 import { computeDesign, evalCand, goalBonus, scoreParams, xEval, type ScoreResult } from './evaluate';
 import { bayesRefine, type ParamRange } from './ml/bo';
 import { checkAbort, TYML, type JobOptions } from './ml/doe';
@@ -171,7 +179,15 @@ export function runOptimizeKinetic(ctx: Ctx, opt: OptimizeOptions): string {
   });
   const start: Record<string, number> = {};
   KKEYS.forEach(([k]) => (start[k] = S[k as keyof DesignParams] as number));
-  const best = ridgeRefine((p) => scoreParams(ctx, { ...rule, ...asP(p) }).score, KKEYS, start, 12, 6, ctx.rng, opt.useBo);
+  const best = ridgeRefine(
+    (p) => scoreParams(ctx, { ...rule, ...asP(p) }).score,
+    KKEYS,
+    start,
+    12,
+    6,
+    ctx.rng,
+    opt.useBo,
+  );
   Object.assign(S, { mat: bestMat, alb: albOf(bestMat), motif: bestMo, kshape: 'motif' }, rule, best.p);
   const M = computeDesign(ctx);
   return `Kinetic search: material ${MATERIALS[bestMat][0]}; blade shape ${MOTIFS[bestMo][0]}; control rule ${rule.kmode === 'cluster' ? 'local clusters' : 'global'}, ${rule.kadapt ? 'adaptive (follows the sun)' : 'fixed angle'}; then a ridge-regression-guided refinement of angle, blade depth, cluster influence, daylight priority, aperture, skew and variation. Result: OTTV −${M.red.toFixed(1)}%, wind load ${M.load.toFixed(2)} kPa, mean annual blade angle ${M.kin ? M.kin.theta.toFixed(0) : '–'}°. Same scoring as the perforated search (heat, wind, runoff, aesthetics${S.img && S.img.desc && S.imgw > 0 ? ', image match' : ''}).`;
@@ -241,7 +257,13 @@ export function shuffleSeed(ctx: Ctx): string {
   let best: P | null = null,
     bestScore = -1e9;
   for (let t = 0; t < 4; t++) {
-    const p: P = { seed: Math.floor(rng() * 9999) + 1, sz: q(30, 85), gv: q(15, 70), asp: q(70, 170, 5), cl: q(30, 90) };
+    const p: P = {
+      seed: Math.floor(rng() * 9999) + 1,
+      sz: q(30, 85),
+      gv: q(15, 70),
+      asp: q(70, 170, 5),
+      cl: q(30, 90),
+    };
     const r = scoreParams(ctx, p);
     if (r.score > bestScore) {
       bestScore = r.score;
@@ -285,7 +307,8 @@ const MSCORE: Record<TuneMetric, (o: Metrics) => number> = {
 export function optimizeMetric(ctx: Ctx, key: TuneMetric): string {
   const S = ctx.S,
     rng = ctx.rng;
-  const keys = S.ftype === 'kin' ? ['wwr', 'alb', 'kang', 'kdepth', 'kaper'] : ['wwr', 'oh', 'fin', 'finD', 'pl', 'alb'];
+  const keys =
+    S.ftype === 'kin' ? ['wwr', 'alb', 'kang', 'kdepth', 'kaper'] : ['wwr', 'oh', 'fin', 'finD', 'pl', 'alb'];
   const score = MSCORE[key],
     base = xEval(ctx, {});
   if (!base) return '';
@@ -327,7 +350,14 @@ export function randCand(ctx: Ctx): P {
     ma = MATERIAL_KEYS,
     p: P = { mat: ma[q(0, ma.length - 1)], wwr: q(25, 65), seed: q(1, 9999) };
   if (S.ftype === 'kin')
-    Object.assign(p, { kang: q(0, 90), kdepth: q(50, 180, 5), kaper: q(0, 60, 5), kcl: q(0, 100, 5), sz: q(0, 80), gv: q(0, 60) });
+    Object.assign(p, {
+      kang: q(0, 90),
+      kdepth: q(50, 180, 5),
+      kaper: q(0, 60, 5),
+      kcl: q(0, 100, 5),
+      sz: q(0, 80),
+      gv: q(0, 60),
+    });
   else
     Object.assign(p, {
       motif: mo[q(0, mo.length - 1)],

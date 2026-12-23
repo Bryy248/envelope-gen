@@ -55,6 +55,8 @@ export interface Ctx {
   /** result of the last outermost calc() (legacy `window.LASTCALC`) */
   lastCalc: Metrics | null;
   rng: Rng;
+  /** v2: compute this design without its screen (bare-glazing zone) */
+  noScreen?: boolean;
   /** single-entry wind-field cache (legacy `WF`); keyed on rounded values, kept for parity */
   wf: WindFieldCache;
   /** typology irradiation cache (legacy `hvC`) */

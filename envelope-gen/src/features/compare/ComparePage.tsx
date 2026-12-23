@@ -13,7 +13,10 @@ export default function ComparePage() {
   return (
     <div className="page">
       <h1 className="page-title">Compare</h1>
-      <p className="page-sub">A/B matrix of up to four variants ticked in the Library, and an auto-designed ranking of all eight facade types for the current goal.</p>
+      <p className="page-sub">
+        A/B matrix of up to four variants ticked in the Library, and an auto-designed ranking of all eight facade types
+        for the current goal.
+      </p>
       <Card title="A/B comparison matrix" small>
         {!vs.length ? (
           <p className="empty">Tick Compare on up to four saved variants in the Library.</p>
@@ -49,9 +52,19 @@ export default function ComparePage() {
         <p className="note">Highlighted cells are the best value in each row.</p>
       </Card>
       <div style={{ height: 16 }} />
-      <Card title="Compare presets · all 8 facade types" small action={<button type="button" className="btn small primary" onClick={() => void compareAllTypes()}>Run comparison</button>}>
+      <Card
+        title="Compare presets · all 8 facade types"
+        small
+        action={
+          <button type="button" className="btn small primary" onClick={() => void compareAllTypes()}>
+            Run comparison
+          </button>
+        }
+      >
         {!rows ? (
-          <p className="empty">Run the comparison: the app tries 16 random designs per type and keeps the best for your goal.</p>
+          <p className="empty">
+            Run the comparison: the app tries 16 random designs per type and keeps the best for your goal.
+          </p>
         ) : (
           <div className="table-wrap">
             <table>
@@ -96,7 +109,9 @@ export default function ComparePage() {
             </table>
           </div>
         )}
-        <p className="note">Best of 16 random designs per type for the goal you picked. Use applies that type and design.</p>
+        <p className="note">
+          Best of 16 random designs per type for the goal you picked. Use applies that type and design.
+        </p>
       </Card>
     </div>
   );

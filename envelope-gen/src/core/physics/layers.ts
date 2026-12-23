@@ -82,7 +82,15 @@ export function svf(S: DesignParams, c: Cell): number {
 }
 
 const ambient = (S: DesignParams) => 33 - 0.28 * Math.abs(S.lat);
-const DENS: Record<string, number> = { alu: 2700, steel: 7850, terra: 2000, hdpe: 950, wood: 500, gfrc: 2100, bronze: 2700 },
+const DENS: Record<string, number> = {
+    alu: 2700,
+    steel: 7850,
+    terra: 2000,
+    hdpe: 950,
+    wood: 500,
+    gfrc: 2100,
+    bronze: 2700,
+  },
   EF: Record<string, number> = { alu: 8.2, steel: 2.4, terra: 0.45, hdpe: 1.5, wood: 0.4, gfrc: 0.9, bronze: 8.6 };
 const matKey = (S: DesignParams, c: Cell) =>
   S.mat2 === 'none' ? S.mat : (S.msplitDir === 'h' ? c.x / S.w : c.y / S.h) < S.msplit / 100 ? S.mat : S.mat2;
@@ -267,7 +275,11 @@ export function layerColor(ctx: Ctx, k: LayerKey, c: Cell): string {
 export function severity(xt: LayerTargets, k: LayerKey, v: number): number {
   switch (k) {
     case 'daylight':
-      return v < xt.daylight.min ? (xt.daylight.min - v) / xt.daylight.min : v > xt.daylight.max ? (v - xt.daylight.max) / xt.daylight.max : 0;
+      return v < xt.daylight.min
+        ? (xt.daylight.min - v) / xt.daylight.min
+        : v > xt.daylight.max
+          ? (v - xt.daylight.max) / xt.daylight.max
+          : 0;
     case 'glare':
       return v > xt.glare.max ? (v - xt.glare.max) / xt.glare.max : 0;
     case 'sky':
@@ -359,7 +371,12 @@ export function insight(ctx: Ctx): Insight | null {
   const S = ctx.S,
     B = ctx.B;
   if (!B || !B.cells || !B.cells.length) return null;
-  const zones: Record<string, [number, number]> = { 'upper-left': [0, 0], 'upper-right': [0, 1], 'lower-left': [1, 0], 'lower-right': [1, 1] },
+  const zones: Record<string, [number, number]> = {
+      'upper-left': [0, 0],
+      'upper-right': [0, 1],
+      'lower-left': [1, 0],
+      'lower-right': [1, 1],
+    },
     acc: Record<string, { tot: number; n: number; by: Record<string, number> }> = {};
   Object.keys(zones).forEach((z) => (acc[z] = { tot: 0, n: 0, by: {} }));
   const ys = B.cells.map((c) => c.y),
@@ -401,7 +418,11 @@ export function insight(ctx: Ctx): Insight | null {
     pressure: 'checking frame and fixing details there',
     carbon: 'a lower-carbon material there',
   };
-  return { zone: (bz as string).replace('-', ' '), layers: ranked.map((k) => LAYERS[k].n), tip: tip[ranked[0]] || 'extra shading there' };
+  return {
+    zone: (bz as string).replace('-', ' '),
+    layers: ranked.map((k) => LAYERS[k].n),
+    tip: tip[ranked[0]] || 'extra shading there',
+  };
 }
 
 /** Insight sentence (copy per the design spec, no em dash). */

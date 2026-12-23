@@ -47,7 +47,9 @@ export function windField(ctx: Ctx, Cp: number, oa: number): WindFieldCache {
     for (let k = 0; k < p.length; k++) if (!fix[k]) mx = Math.max(mx, p[k]);
     const g = mx > 1e-6 ? Cp / mx : 1;
     for (let k = 0; k < p.length; k++) if (!fix[k] || p[k] > 0) p[k] *= g;
-  } else for (let k = 0; k < p.length; k++) p[k] = Cp * (0.85 + 0.15 * (p[k] / (-0.75 * sc))) * (0.9 + 0.4 * Math.abs(p[k] / sc));
+  } else
+    for (let k = 0; k < p.length; k++)
+      p[k] = Cp * (0.85 + 0.15 * (p[k] / (-0.75 * sc))) * (0.9 + 0.4 * Math.abs(p[k] / sc));
   let pk = 0;
   for (let k = 0; k < p.length; k++) {
     p[k] *= 1 - 0.6 * oa;
@@ -79,7 +81,7 @@ export const heatVal = (ctx: Ctx, c: Cell): number => {
     M = ctx.M!,
     B = ctx.B!;
   const ex = 0.6 + 0.4 * (1 - c.j / (B.r - 1 || 1));
-  return ((M.sf / 300) * (1 - c.o) * 1.6 * ex * (1 - S.alb / 150)) + (1 - c.o) * 0.2;
+  return (M.sf / 300) * (1 - c.o) * 1.6 * ex * (1 - S.alb / 150) + (1 - c.o) * 0.2;
 };
 
 /** Base wind index, before the v4 field. */
@@ -159,7 +161,8 @@ export function computeRunoff(ctx: Ctx): Record<string, number> {
     B.rows.forEach((row) =>
       row.forEach((c) => {
         const key = c.i + ',' + c.j;
-        if (acc[key] != null) acc[key] *= (1 + k * Math.max(0, wsample(f, c.x / S.w, clamp((S.h - c.y) / S.h, 0, 1)))) * sh;
+        if (acc[key] != null)
+          acc[key] *= (1 + k * Math.max(0, wsample(f, c.x / S.w, clamp((S.h - c.y) / S.h, 0, 1)))) * sh;
       }),
     );
   } catch {

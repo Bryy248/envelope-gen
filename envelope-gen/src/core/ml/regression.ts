@@ -63,7 +63,10 @@ export const mlCorr = (a: number[], b: number[]): number => {
 };
 
 /** Ordinary least squares calibration y ≈ a + b·x. Legacy `calFit` (numeric part). */
-export function calFitNumbers(x: number[], y: number[]): { a: number; b: number; r2: number; rmse: number; res: number[] } {
+export function calFitNumbers(
+  x: number[],
+  y: number[],
+): { a: number; b: number; r2: number; rmse: number; res: number[] } {
   const mx = mean(x),
     my = mean(y);
   let sxy = 0,

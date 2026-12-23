@@ -3,10 +3,15 @@
 import { readdirSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
 
-const files = readdirSync('tests/golden/data').filter((f) => f.startsWith('physics-')).sort();
+const files = readdirSync('tests/golden/data')
+  .filter((f) => f.startsWith('physics-'))
+  .sort();
 
 test('physics + exports are bit-identical to the legacy HTML in Chrome', async ({ page, browserName }) => {
-  test.skip(browserName !== 'chromium', 'Golden data was recorded in Chrome; other engines use the Node tolerance tests.');
+  test.skip(
+    browserName !== 'chromium',
+    'Golden data was recorded in Chrome; other engines use the Node tolerance tests.',
+  );
   await page.goto('/tests/browser/golden.html');
   const res = await page.evaluate((f) => window.runPhysicsGolden(f), files);
   if (res.failures.length) console.log(res.failures.length + ' failing\n' + res.failures.slice(0, 30).join('\n'));

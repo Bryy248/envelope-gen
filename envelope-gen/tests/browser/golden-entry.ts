@@ -50,19 +50,45 @@ window.runPhysicsGolden = async (files) => {
       ...diff({ al: ctx.SUN.al, az: ctx.SUN.az }, rec.sun, 0, 'SUN'),
       ...diff(
         {
-          oavg: B.oavg, r: B.r, c: B.c, kin: !!B.kin, nCells: B.cells.length, nSh: B.sh.length,
-          cells: B.cells.map((c) => [c.i, c.j, c.x, c.y, c.cw, c.ch, c.o, c.out ? 1 : 0, c.theta ?? null, c.kw ?? null]),
+          oavg: B.oavg,
+          r: B.r,
+          c: B.c,
+          kin: !!B.kin,
+          nCells: B.cells.length,
+          nSh: B.sh.length,
+          cells: B.cells.map((c) => [
+            c.i,
+            c.j,
+            c.x,
+            c.y,
+            c.cw,
+            c.ch,
+            c.o,
+            c.out ? 1 : 0,
+            c.theta ?? null,
+            c.kw ?? null,
+          ]),
           sh: B.sh,
         },
-        rec.build, 0, 'B',
+        rec.build,
+        0,
+        'B',
       ),
     ];
     const ex: Record<string, string> = {
-      dxf: dxfStr(ctx), svg: svgStr(ctx), json: jsonStr(ctx), csv: csvStr(ctx), obj: objStr(ctx), pdf: pdfStr(ctx), panels: panelCsv(ctx),
+      dxf: dxfStr(ctx),
+      svg: svgStr(ctx),
+      json: jsonStr(ctx),
+      csv: csvStr(ctx),
+      obj: objStr(ctx),
+      pdf: pdfStr(ctx),
+      panels: panelCsv(ctx),
     };
-    for (const k of Object.keys(rec.hashes)) if ((await sha(ex[k])) !== rec.hashes[k]) d.push(`export ${k} not byte-identical`);
+    for (const k of Object.keys(rec.hashes))
+      if ((await sha(ex[k])) !== rec.hashes[k]) d.push(`export ${k} not byte-identical`);
     if (rec.rank) {
-      const hs0 = ctx.S.hourly, ks0 = ctx.KSTRIDE;
+      const hs0 = ctx.S.hourly,
+        ks0 = ctx.KSTRIDE;
       ctx.S.hourly = false;
       ctx.KSTRIDE = 40;
       const rows = CITIES.map((c, i) => {

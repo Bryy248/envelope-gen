@@ -1,0 +1,401 @@
+// CFD flow layer in the 3D viewport: coloured plan slice, moving particle trails and streamlines (after AeroBIM
+// `draw3D` / `updateStreams`), plus an optional vertical section. Lives in Viewport3D.flow (origin at ground level).
+import * as THREE from 'three';
+import type { CfdSlice } from '../core/cfd/sim';
+import { clamp } from '../lib/math';
+import { FIELD_INFO, lutFor, type FlowField } from './colormap';
+import type { Viewport3D } from './viewport3d';
+
+export interface FlowOptions {
+  field: FlowField;
+  cvd: boolean;
+  particles: boolean;
+  streams: boolean;
+  /** wind direction in the plan (unit), to seed streamlines upstream */
+  wdx: number;
+  wdy: number;
+}
+
+export interface FlowRange {
+  lo: number;
+  hi: number;
+}
+
+const TL = 9;
+
+export class FlowLayer {
+  private plan: CfdSlice | null = null;
+  private tex: THREE.CanvasTexture;
+  private texCv = document.createElement('canvas');
+  private planMesh: THREE.Mesh;
+  private secCv = document.createElement('canvas');
+  private secTex: THREE.CanvasTexture;
+  private secMesh: THREE.Mesh;
+  private trails: THREE.LineSegments;
+  private streams: THREE.LineSegments;
+  private opt: FlowOptions | null = null;
+  range: FlowRange = { lo: 0, hi: 1 };
+  private rangeInit = false;
+  private vref = 1;
+  private P: {
+    n: number;
+    hist: Float32Array;
+    age: Float32Array;
+    life: Float32Array;
+    head: number;
+    pos: Float32Array;
+    col: Float32Array;
+  } | null = null;
+  private raf = 0;
+  private lastStreams = 0;
+  private readonly reduce =
+    typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+
+  constructor(private v: Viewport3D) {
+    this.tex = new THREE.CanvasTexture(this.texCv);
+    this.tex.minFilter = THREE.LinearFilter;
+    this.tex.generateMipmaps = false;
+    this.planMesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(1, 1),
+      new THREE.MeshBasicMaterial({
+        map: this.tex,
+        transparent: true,
+        opacity: 0.85,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      }),
+    );
+    this.planMesh.rotation.x = -Math.PI / 2;
+    this.secTex = new THREE.CanvasTexture(this.secCv);
+    this.secTex.minFilter = THREE.LinearFilter;
+    this.secTex.generateMipmaps = false;
+    this.secMesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(1, 1),
+      new THREE.MeshBasicMaterial({
+        map: this.secTex,
+        transparent: true,
+        opacity: 0.85,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      }),
+    );
+    this.trails = new THREE.LineSegments(
+      new THREE.BufferGeometry(),
+      new THREE.LineBasicMaterial({
+        vertexColors: true,
+        transparent: true,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      }),
+    );
+    this.trails.frustumCulled = false;
+    this.streams = new THREE.LineSegments(
+      new THREE.BufferGeometry(),
+      new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.9, depthWrite: false }),
+    );
+    this.streams.frustumCulled = false;
+    v.flow.add(this.planMesh, this.secMesh, this.trails, this.streams);
+    this.planMesh.visible = this.secMesh.visible = false;
+  }
+
+  /** New solver output (and display options). */
+  setFrame(plan: CfdSlice, section: CfdSlice | null, opt: FlowOptions): void {
+    const geomChanged = !this.plan || this.plan.w !== plan.w || this.plan.x0 !== plan.x0 || this.plan.dx !== plan.dx;
+    const fieldChanged = this.opt?.field !== opt.field;
+    this.plan = plan;
+    this.opt = opt;
+    if (geomChanged) this.P = null;
+    if (geomChanged || fieldChanged) this.rangeInit = false;
+    this.updateRange(this.values(plan, opt.field), plan.solid);
+    this.paint(this.texCv, plan, opt, false);
+    this.tex.needsUpdate = true;
+    const L = plan.w * plan.dx;
+    this.planMesh.scale.set(L, L, 1);
+    this.planMesh.position.set(plan.x0 + L / 2, plan.z + 0.02, plan.y0 + L / 2);
+    this.planMesh.visible = true;
+    (this.planMesh.material as THREE.MeshBasicMaterial).opacity = opt.streams ? 0.72 : 0.88;
+    if (section) {
+      this.paint(this.secCv, section, opt, true);
+      this.secTex.needsUpdate = true;
+      const Ls = section.w * section.dx,
+        Hs = section.h * section.dx;
+      this.secMesh.scale.set(Ls, Hs, 1);
+      if (section.axis === 'x') {
+        this.secMesh.rotation.set(0, 0, 0);
+        this.secMesh.position.set(section.x0 + Ls / 2, Hs / 2, section.offset);
+      } else {
+        this.secMesh.rotation.set(0, -Math.PI / 2, 0);
+        this.secMesh.position.set(section.offset, Hs / 2, section.x0 + Ls / 2);
+      }
+      this.secMesh.visible = true;
+    } else this.secMesh.visible = false;
+    this.streams.visible = opt.streams;
+    this.trails.visible = opt.particles && !this.reduce;
+    const now = performance.now();
+    if (opt.streams && (geomChanged || now - this.lastStreams > 1000)) {
+      this.lastStreams = now;
+      this.buildStreams();
+    }
+    if (!this.raf) this.loop();
+  }
+
+  private values(s: CfdSlice, f: FlowField): Float32Array {
+    return f === 'speed' ? s.speed : f === 'temp' ? s.temp : f === 'pres' ? s.pres : (s.utci ?? s.temp);
+  }
+
+  /** Auto range from quantiles, eased between frames (AeroBIM `updateRange`). */
+  private updateRange(a: Float32Array, solid: Uint8Array): void {
+    const n = a.length,
+      st = Math.max(1, Math.floor(n / 6000)),
+      vals: number[] = [];
+    let spMax: number[] = [];
+    for (let o = 0; o < n; o += st) if (!solid[o]) vals.push(a[o]);
+    if (this.plan) for (let o = 0; o < n; o += st) if (!solid[o]) spMax.push(this.plan.speed[o]);
+    if (!vals.length) return;
+    vals.sort((x, y) => x - y);
+    spMax = spMax.sort((x, y) => x - y);
+    const q = (arr: number[], p: number) => arr[Math.min(arr.length - 1, Math.floor(p * arr.length))];
+    const f = this.opt!.field;
+    let lo: number, hi: number;
+    if (f === 'speed') {
+      lo = 0;
+      hi = Math.max(q(vals, 0.995), 0.05);
+    } else if (FIELD_INFO[f].sym) {
+      const m = Math.max(Math.abs(q(vals, 0.02)), Math.abs(q(vals, 0.98)), 1e-4);
+      lo = -m;
+      hi = m;
+    } else {
+      lo = Math.floor(q(vals, 0.01) * 10) / 10;
+      hi = Math.max(q(vals, 0.995), lo + 0.6);
+    }
+    const k = this.rangeInit ? 0.25 : 1;
+    this.range = { lo: this.range.lo + (lo - this.range.lo) * k, hi: this.range.hi + (hi - this.range.hi) * k };
+    if (spMax.length) this.vref += (Math.max(q(spMax, 0.98), 1e-4) - this.vref) * k;
+    this.rangeInit = true;
+  }
+
+  private paint(cv: HTMLCanvasElement, s: CfdSlice, opt: FlowOptions, flip: boolean): void {
+    const { w, h } = s;
+    if (cv.width !== w || cv.height !== h) {
+      cv.width = w;
+      cv.height = h;
+    }
+    const c = cv.getContext('2d')!,
+      img = c.createImageData(w, h),
+      d = img.data,
+      lut = lutFor(opt.field, opt.cvd),
+      vals = this.values(s, opt.field),
+      { lo, hi } = this.range,
+      sc = 255 / Math.max(hi - lo, 1e-9);
+    for (let b = 0; b < h; b++) {
+      let p = (flip ? h - 1 - b : b) * w * 4,
+        o = b * w;
+      for (let a = 0; a < w; a++, o++, p += 4) {
+        if (s.solid[o]) {
+          d[p + 3] = 0;
+          continue;
+        }
+        let t = (vals[o] - lo) * sc;
+        t = (t < 0 ? 0 : t > 255 ? 255 : t | 0) * 3;
+        d[p] = lut[t];
+        d[p + 1] = lut[t + 1];
+        d[p + 2] = lut[t + 2];
+        d[p + 3] = 255;
+      }
+    }
+    c.putImageData(img, 0, 0);
+  }
+
+  /** Bilinear velocity in the plan slice at (x, y); null inside solids or outside. */
+  private vel(x: number, y: number): [number, number] | null {
+    const s = this.plan!;
+    const gx = (x - s.x0) / s.dx - 0.5,
+      gy = (y - s.y0) / s.dx - 0.5,
+      i = Math.floor(gx),
+      j = Math.floor(gy);
+    if (i < 0 || j < 0 || i >= s.w - 1 || j >= s.h - 1) return null;
+    if (s.solid[Math.round(gx) + s.w * Math.round(gy)]) return null;
+    const fx = gx - i,
+      fy = gy - j,
+      c = i + s.w * j,
+      L = (A: Float32Array) =>
+        (A[c] * (1 - fx) + A[c + 1] * fx) * (1 - fy) + (A[c + s.w] * (1 - fx) + A[c + s.w + 1] * fx) * fy;
+    return [L(s.u), L(s.v)];
+  }
+
+  private colour(sp: number, lut: Uint8Array): [number, number, number] {
+    const [lo, hi] = this.opt!.field === 'speed' ? [this.range.lo, this.range.hi] : [0, this.vref];
+    const t = ((clamp((sp - lo) / Math.max(hi - lo, 1e-9), 0, 1) * 255) | 0) * 3;
+    return [lut[t] / 255, lut[t + 1] / 255, lut[t + 2] / 255];
+  }
+
+  private buildStreams(): void {
+    const s = this.plan!,
+      opt = this.opt!,
+      L = s.w * s.dx,
+      cx = s.x0 + L / 2,
+      cy = s.y0 + L / 2,
+      fx = opt.wdx,
+      fy = opt.wdy,
+      qx = -fy,
+      qy = fx,
+      n = 64,
+      st = Math.max(s.dx * 0.8, L / 500),
+      hl = L / 2 - s.dx * 1.5,
+      z = s.z + 0.08,
+      lut = lutFor('speed', opt.cvd),
+      pos: number[] = [],
+      col: number[] = [];
+    for (let k = 0; k < n; k++) {
+      const t = ((k + 0.5) / n - 0.5) * 1.38 * L;
+      let x = cx - fx * L * 0.7 + qx * t,
+        y = cy - fy * L * 0.7 + qy * t,
+        g = 0;
+      while ((Math.abs(x - cx) > hl || Math.abs(y - cy) > hl) && g++ < 2000) {
+        x += fx * st;
+        y += fy * st;
+      }
+      if (g >= 2000) continue;
+      for (let i = 0; i < 900; i++) {
+        const v = this.vel(x, y);
+        if (!v) break;
+        const sp = Math.hypot(v[0], v[1]);
+        if (sp < this.vref * 0.01) break;
+        const nx = x + (v[0] / sp) * st,
+          ny = y + (v[1] / sp) * st,
+          [r, gg, b] = opt.field === 'speed' ? this.colour(sp, lut) : [1, 1, 1];
+        pos.push(x, z, y, nx, z, ny);
+        col.push(r, gg, b, r, gg, b);
+        x = nx;
+        y = ny;
+      }
+    }
+    this.streams.geometry.dispose();
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    this.streams.geometry = g;
+  }
+
+  private spawn(i: number): void {
+    const s = this.plan!,
+      P = this.P!,
+      L = s.w * s.dx;
+    let x = 0,
+      y = 0,
+      t = 0;
+    do {
+      x = s.x0 + L * (0.01 + Math.random() * 0.98);
+      y = s.y0 + L * (0.01 + Math.random() * 0.98);
+    } while (!this.vel(x, y) && ++t < 12);
+    for (let j = 0; j < TL; j++) {
+      const o = (i * TL + j) * 2;
+      P.hist[o] = x;
+      P.hist[o + 1] = y;
+    }
+    P.age[i] = 0;
+    P.life[i] = 70 + Math.random() * 150;
+  }
+
+  private stepParticles(): void {
+    const s = this.plan!,
+      opt = this.opt!;
+    const n = 1500;
+    if (!this.P || this.P.n !== n) {
+      this.P = {
+        n,
+        hist: new Float32Array(n * TL * 2),
+        age: new Float32Array(n),
+        life: new Float32Array(n),
+        head: 0,
+        pos: new Float32Array(n * (TL - 1) * 6),
+        col: new Float32Array(n * (TL - 1) * 6),
+      };
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.BufferAttribute(this.P.pos, 3));
+      g.setAttribute('color', new THREE.BufferAttribute(this.P.col, 3));
+      this.trails.geometry.dispose();
+      this.trails.geometry = g;
+      for (let i = 0; i < n; i++) {
+        this.spawn(i);
+        this.P.age[i] = Math.random() * this.P.life[i];
+      }
+    }
+    const P = this.P,
+      L = s.w * s.dx,
+      k = L / 250 / Math.max(this.vref, 1e-3),
+      lut = lutFor('speed', opt.cvd),
+      h0 = P.head,
+      h1 = (h0 + 1) % TL,
+      z = s.z + 0.12;
+    let q = 0;
+    for (let i = 0; i < n; i++) {
+      const b = i * TL * 2,
+        o = b + h0 * 2,
+        x = P.hist[o],
+        y = P.hist[o + 1];
+      P.age[i]++;
+      const v = this.vel(x, y);
+      let sp = 0;
+      if (!v || P.age[i] > P.life[i]) this.spawn(i);
+      else {
+        P.hist[b + h1 * 2] = x + v[0] * k;
+        P.hist[b + h1 * 2 + 1] = y + v[1] * k;
+        sp = Math.hypot(v[0], v[1]);
+      }
+      const [r, g, bl] = opt.field === 'speed' ? this.colour(sp, lut) : [0.9, 0.95, 1];
+      for (let j = 0; j < TL - 1; j++) {
+        const a = b + ((h1 + 1 + j) % TL) * 2,
+          c = b + ((h1 + 2 + j) % TL) * 2,
+          f0 = j / (TL - 1),
+          f1 = (j + 1) / (TL - 1);
+        P.pos[q] = P.hist[a];
+        P.pos[q + 1] = z;
+        P.pos[q + 2] = P.hist[a + 1];
+        P.pos[q + 3] = P.hist[c];
+        P.pos[q + 4] = z;
+        P.pos[q + 5] = P.hist[c + 1];
+        P.col[q] = r * f0;
+        P.col[q + 1] = g * f0;
+        P.col[q + 2] = bl * f0;
+        P.col[q + 3] = r * f1;
+        P.col[q + 4] = g * f1;
+        P.col[q + 5] = bl * f1;
+        q += 6;
+      }
+    }
+    P.head = h1;
+    const g = this.trails.geometry as THREE.BufferGeometry;
+    g.attributes.position.needsUpdate = true;
+    g.attributes.color.needsUpdate = true;
+  }
+
+  private loop = (): void => {
+    this.raf = 0;
+    if (!this.plan || !this.opt) return;
+    const animate = this.opt.particles && !this.reduce;
+    if (animate) this.stepParticles();
+    this.v.render();
+    if (animate) this.raf = requestAnimationFrame(this.loop);
+  };
+
+  hide(): void {
+    if (this.raf) cancelAnimationFrame(this.raf);
+    this.raf = 0;
+    this.plan = null;
+    this.planMesh.visible = this.secMesh.visible = this.trails.visible = this.streams.visible = false;
+    this.v.render();
+  }
+
+  dispose(): void {
+    if (this.raf) cancelAnimationFrame(this.raf);
+    this.raf = 0;
+    for (const o of [this.planMesh, this.secMesh, this.trails, this.streams]) {
+      this.v.flow.remove(o);
+      o.geometry.dispose();
+      (o.material as THREE.Material).dispose();
+    }
+    this.tex.dispose();
+    this.secTex.dispose();
+  }
+}

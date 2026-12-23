@@ -86,7 +86,7 @@ export function dgp2(S: DesignParams, r: Metrics, Bq: Build | null): number {
     b = wh,
     Om = 4 * Math.asin(clamp((a * b) / sq((a * a + 4 * d * d) * (b * b + 4 * d * d)), 0, 1)),
     Lo = (Eh / Math.PI) * 0.9 * gV + 25000 * sunf,
-    Ls = (((Eh * 0.5 * MATERIALS[S.mat][1]) / Math.PI) * gV),
+    Ls = ((Eh * 0.5 * MATERIALS[S.mat][1]) / Math.PI) * gV,
     term = (Lo * Lo * Om * oa + Ls * Ls * Om * (1 - oa)) / (Math.pow(Math.max(Ev, 50), 1.87) * 2.56);
   return clamp(100 * (5.87e-5 * Ev + 0.0918 * Math.log10(1 + term) + 0.16), 20, 90);
 }

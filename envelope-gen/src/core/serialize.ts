@@ -22,4 +22,10 @@ export function packBuild(B: Build): Build {
 }
 
 /** Params safe to persist (no image pixels, no EPW rows). Legacy `{...S, img:null, epw:null}`. */
-export const persistableParams = (S: DesignParams): DesignParams => ({ ...S, img: null, epw: null, imgPend: null, kplay: false });
+export const persistableParams = (S: DesignParams): DesignParams => ({
+  ...S,
+  img: null,
+  epw: null,
+  imgPend: null,
+  kplay: false,
+});

@@ -227,7 +227,8 @@ export function build(ctx: Ctx): Build {
         rowArr.push(cell);
         continue;
       }
-      let o = dens(S, i, j, c, r) * (1 + sv * (hash(seed, i, j, 11) - 0.5) * 1.8) * (1 + cl * (vn(seed, x, y) - 0.5) * 1.8);
+      let o =
+        dens(S, i, j, c, r) * (1 + sv * (hash(seed, i, j, 11) - 0.5) * 1.8) * (1 + cl * (vn(seed, x, y) - 0.5) * 1.8);
       if (S.img) {
         const I = S.img,
           idx = Math.min(I.h - 1, ((y / S.h) * I.h) | 0) * I.w + Math.min(I.w - 1, ((x / S.w) * I.w) | 0),
@@ -235,7 +236,11 @@ export function build(ctx: Ctx): Build {
         o *= 0.2 + 1.6 * (S.imginv ? 1 - rankv : rankv);
       }
       o = clamp(o, 0.06, 0.9);
-      const a = clamp((S.asp / 100) * (1 + sv * (hash(seed, i, j, 12) - 0.5) * 0.8) * (1 + cl * (vn(seed, y + 9, x) - 0.5) * 0.6), 0.3, 3);
+      const a = clamp(
+        (S.asp / 100) * (1 + sv * (hash(seed, i, j, 12) - 0.5) * 0.8) * (1 + cl * (vn(seed, y + 9, x) - 0.5) * 0.6),
+        0.3,
+        3,
+      );
       let Q = shape(S, S.motif, x, y, cw, ch, o, a, i, j);
       const ov = S.ov[i + ',' + j] || {},
         rn = (k: number) => hash(seed, i, j, k) - 0.5,

@@ -2,7 +2,11 @@ import { useEffect, useLayoutEffect, useRef, useState, type DependencyList } fro
 import { prepCanvas } from '../render/theme';
 
 /** A responsive HiDPI canvas: calls draw(g, width, height) whenever deps or the container width change. */
-export function useChart(height: number, draw: (g: CanvasRenderingContext2D, W: number, H: number) => void, deps: DependencyList) {
+export function useChart(
+  height: number,
+  draw: (g: CanvasRenderingContext2D, W: number, H: number) => void,
+  deps: DependencyList,
+) {
   const box = useRef<HTMLDivElement>(null);
   const cv = useRef<HTMLCanvasElement>(null);
   const [w, setW] = useState(400);
@@ -23,7 +27,17 @@ export function useChart(height: number, draw: (g: CanvasRenderingContext2D, W: 
   return { box, cv, w };
 }
 
-export function frame(g: CanvasRenderingContext2D, x0: number, y0: number, x1: number, y1: number, xl: string, yl: string, line: string, mut: string): void {
+export function frame(
+  g: CanvasRenderingContext2D,
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+  xl: string,
+  yl: string,
+  line: string,
+  mut: string,
+): void {
   g.strokeStyle = line;
   g.strokeRect(x0, y0, x1 - x0, y1 - y0);
   g.fillStyle = mut;

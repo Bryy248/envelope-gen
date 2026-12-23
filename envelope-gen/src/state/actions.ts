@@ -208,7 +208,15 @@ export async function loadImageFile(file: File): Promise<boolean> {
     const x = c.getContext('2d')!;
     x.drawImage(im, 0, 0, w, h);
     const rgb = x.getImageData(0, 0, w, h).data;
-    set({ imgPend: { w, h, L: luminance(rgb, w, h), rgb } });
+    // v2: a larger copy for the shape-based rebuild (the legacy pattern match keeps the 192 px image)
+    const mh = Math.min(1, 720 / Math.max(im.width, im.height)),
+      hc = document.createElement('canvas');
+    hc.width = Math.max(1, Math.round(im.width * mh));
+    hc.height = Math.max(1, Math.round(im.height * mh));
+    const hx = hc.getContext('2d')!;
+    hx.drawImage(im, 0, 0, hc.width, hc.height);
+    const hi = { w: hc.width, h: hc.height, rgb: hx.getImageData(0, 0, hc.width, hc.height).data };
+    set({ imgPend: { w, h, L: luminance(rgb, w, h), rgb, hi } });
     useUi
       .getState()
       .note(
@@ -229,7 +237,10 @@ export async function generateFromImage(): Promise<void> {
   const src = S.imgPend || S.img;
   if (!src) return;
   record();
-  set({ img: { w: src.w, h: src.h, L: src.L, rgb: src.rgb, K: segmentImage(src.L, S.segk) }, imgPend: null });
+  set({
+    img: { w: src.w, h: src.h, L: src.L, rgb: src.rgb, K: segmentImage(src.L, S.segk), hi: src.hi },
+    imgPend: null,
+  });
   const out = await runJob('Matching the image', { kind: 'matchImage', useBo: useMl.getState().useBo });
   if (out?.message) useUi.getState().note('img', out.message);
 }
@@ -557,22 +568,13 @@ export function enterStudio(path: StartPath): void {
   const msg: Record<StartPath, string> = {
     quick: 'Quickstart. Pick a preset, then press Auto-design.',
     manual: 'Manual control. Every parameter is open.',
-    precedent: 'Precedent input. Matching the facade to your reference image.',
+    precedent: 'Precedent input. Rebuilding the facade from your photo.',
     compare: 'Compare presets. Auto-designing all 8 facade types.',
     site: 'Site-first. Set location and climate, then design the facade.',
     import: 'Import design. Pick a saved variant from the library.',
   };
   ui.toast(msg[path]);
   window.scrollTo({ top: 0 });
-}
-/** Precedent path: open the studio and match the active facade type to a reference photo. */
-export async function startFromPrecedent(file: File): Promise<void> {
-  enterStudio('precedent');
-  if (!(await loadImageFile(file))) {
-    useUi.getState().toast(useUi.getState().notes.img || 'Could not load that image.', 'warn');
-    return;
-  }
-  await generateFromImage();
 }
 export function tourSeen(): boolean {
   return !!lsGet(KEYS.tour);

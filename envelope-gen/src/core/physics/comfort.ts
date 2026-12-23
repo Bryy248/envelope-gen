@@ -4,7 +4,14 @@ import type { Build, ComfortResult, DesignParams, Metrics, UhiResult } from '../
 
 const sq = Math.sqrt;
 
-export function fanger(ta: number, tr: number, v: number, rh: number, clo: number, met: number): { pmv: number; ppd: number } {
+export function fanger(
+  ta: number,
+  tr: number,
+  v: number,
+  rh: number,
+  clo: number,
+  met: number,
+): { pmv: number; ppd: number } {
   const pa = rh * 10 * Math.exp(16.6536 - 4030.183 / (ta + 235)),
     icl = 0.155 * clo,
     m = met * 58.15,

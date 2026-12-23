@@ -49,7 +49,15 @@ export function applyGlazing(S: DesignParams, r: Metrics): void {
   r.capex = { ...r.capex, glz: gc };
 }
 
-const DENSITY: Record<string, number> = { alu: 2700, steel: 7850, terra: 1900, hdpe: 950, wood: 600, gfrc: 2100, bronze: 2700 };
+const DENSITY: Record<string, number> = {
+  alu: 2700,
+  steel: 7850,
+  terra: 1900,
+  hdpe: 950,
+  wood: 600,
+  gfrc: 2100,
+  bronze: 2700,
+};
 
 /** Sub-frame, anchors, expansion gaps and dead load. Legacy `structOf`. */
 export function structOf(S: DesignParams, Bq: Build | null, r: Metrics | null, n: number): StructResult {
@@ -74,7 +82,7 @@ export function structOf(S: DesignParams, Bq: Build | null, r: Metrics | null, n
     Glazing: g.m * wwr * A,
     'Screen / cladding': rho * (S.thick / 1000) * (1 - oa) * A * (S.motif === 'folded' ? 1.2 : 1),
     'Typology layer': r && r.fx ? r.fx.kg * A : 0,
-    Fins: S.fin > 0 ? ((((S.w / S.fin) * S.h * S.finD) / 100) * 0.006 * 2700) : 0,
+    Fins: S.fin > 0 ? (((S.w / S.fin) * S.h * S.finD) / 100) * 0.006 * 2700 : 0,
     Overhangs: S.oh > 0 ? ((S.w * nf * S.oh) / 100) * 0.006 * 2700 : 0,
     'Planters (wet soil)': S.pl > 0 ? ((S.w * nf * S.pl) / 100) * 0.3 * 1400 : 0,
     'Sub-frame + anchors': mull * 7.5 + trans * 5.5 + anch * 2.8,
@@ -153,12 +161,25 @@ export function aggregate(res: [number, Metrics][]): Metrics {
   const cap: Record<string, number> = {};
   Object.keys(res[0][1].capex).forEach((k) => (cap[k] = res.reduce((a, x) => a + (x[1].capex[k] || 0), 0)));
   r.capex = cap as Metrics['capex'];
-  r.env360 = res.map(([az, x]) => ({ az, ottv: x.ottv, ec: x.ec, L1: x.L1, sDA: x.sDA, ASE: x.ASE, net: x.net, load: x.load }));
+  r.env360 = res.map(([az, x]) => ({
+    az,
+    ottv: x.ottv,
+    ec: x.ec,
+    L1: x.L1,
+    sDA: x.sDA,
+    ASE: x.ASE,
+    net: x.net,
+    load: x.load,
+  }));
   return r;
 }
 
 /** Rough DGP proxy (overwritten by the v4 model). Legacy `dgpOf`. */
 export const dgpOf = (r: Metrics, Bq: Build | null): number => {
   const o = Bq && Bq.oavg != null ? Bq.oavg : 0.4;
-  return clamp(20 + 34 * Math.pow(clamp(r.ASE, 0, 100) / 100, 0.55) + 12 * 4 * o * (1 - o) + 10 * ((r.gV || 0.7) - 0.5), 20, 85);
+  return clamp(
+    20 + 34 * Math.pow(clamp(r.ASE, 0, 100) / 100, 0.55) + 12 * 4 * o * (1 - o) + 10 * ((r.gV || 0.7) - 0.5),
+    20,
+    85,
+  );
 };

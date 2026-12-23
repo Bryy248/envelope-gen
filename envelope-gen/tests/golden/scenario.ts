@@ -46,7 +46,15 @@ export function applyScenario(ctx: Ctx, S0: DesignParams, sc: Scenario): void {
 export const snapS = (S: DesignParams): unknown =>
   JSON.parse(
     JSON.stringify(S, (k, v) =>
-      k === 'epw' ? (v ? { name: (v as { name: string }).name } : null) : k === 'img' || k === 'imgPend' ? (v ? '[img]' : null) : v,
+      k === 'epw'
+        ? v
+          ? { name: (v as { name: string }).name }
+          : null
+        : k === 'img' || k === 'imgPend'
+          ? v
+            ? '[img]'
+            : null
+          : v,
     ),
   );
 
@@ -56,7 +64,8 @@ export function ser(v: unknown, depth = 0): unknown {
   if (typeof v === 'number') return Number.isFinite(v) ? v : String(v);
   if (typeof v === 'function' || v === undefined) return undefined;
   if (v === null || typeof v !== 'object') return v;
-  if (ArrayBuffer.isView(v)) return Array.from(v as unknown as ArrayLike<number>, (x) => (Number.isFinite(x) ? x : String(x)));
+  if (ArrayBuffer.isView(v))
+    return Array.from(v as unknown as ArrayLike<number>, (x) => (Number.isFinite(x) ? x : String(x)));
   if (Array.isArray(v))
     return v.map((x) => {
       const s = ser(x, depth + 1);

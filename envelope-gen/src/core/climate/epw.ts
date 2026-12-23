@@ -29,7 +29,18 @@ export function parseEPW(tx: string): EpwData {
       E = 9.87 * Math.sin(2 * Bq) - 7.53 * Math.cos(Bq) - 1.5 * Math.sin(Bq),
       ts = hh - 0.5 + (lon - 15 * tz) / 15 + E / 60,
       p = sunPos(lat, n, ts),
-      r: EpwHour = { m, h: hh, ghi: +c[13], dni: +c[14], dhi: +c[15], wd: +c[20], ws: +c[21], ta: +c[6], al: p.al, az: p.az };
+      r: EpwHour = {
+        m,
+        h: hh,
+        ghi: +c[13],
+        dni: +c[14],
+        dhi: +c[15],
+        wd: +c[20],
+        ws: +c[21],
+        ta: +c[6],
+        al: p.al,
+        az: p.az,
+      };
     d.push(r);
     gA += r.ghi;
     if (r.ws < 90 && r.wd <= 360) {
@@ -52,7 +63,7 @@ export function parseEPW(tx: string): EpwData {
     tz,
     d,
     ghiA: gA / 1000,
-    wdp: ((Math.round((((Math.atan2(sx, sy) / R + 360) % 360) / 5)) * 5) % 360),
+    wdp: (Math.round(((Math.atan2(sx, sy) / R + 360) % 360) / 5) * 5) % 360,
     wsm: wn ? ws / wn : 3,
     E50: lux[Math.floor(lux.length / 2)] || 20000,
   };

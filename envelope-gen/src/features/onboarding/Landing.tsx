@@ -13,7 +13,8 @@ import {
   Wand2,
 } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { enterStudio, startFromPrecedent } from '../../state/actions';
+import { enterStudio } from '../../state/actions';
+import { startFromPrecedent } from '../../state/precedent';
 import type { StartPath } from '../../state/stores';
 
 const SLIDES: readonly [ReactNode, string, string][] = [

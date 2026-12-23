@@ -108,41 +108,63 @@ export async function runMlGolden(g: Golden, inp: MlInputs, tol: number): Promis
   // Insights
   ctx = prep(base, 23);
   const sens = await sensitivityRun(ctx);
-  check('sens.doe', sens.doe.rows.map((r) => ({ u: r.u, p: r.p, m: r.m })), g.sens.doe);
+  check(
+    'sens.doe',
+    sens.doe.rows.map((r) => ({ u: r.u, p: r.p, m: r.m })),
+    g.sens.doe,
+  );
   check('sens.oat', sens.oat, g.sens.oat);
   check(
     'sens.reg',
-    MET.map(([k]) => ({ k, ...mlStdReg(sens.doe.rows.map((r) => r.u), sens.doe.rows.map((r) => r.m[k])) })),
+    MET.map(([k]) => ({
+      k,
+      ...mlStdReg(
+        sens.doe.rows.map((r) => r.u),
+        sens.doe.rows.map((r) => r.m[k]),
+      ),
+    })),
     g.sens.reg,
   );
   ctx.rng = mulberry32(29);
   const pca = pcaRun(pcaItems([], sens.doe.rows, true, ctx.S), 3, ctx.rng)!;
-  check('pca', { pc: pca.pc, asg: pca.asg, vals: pca.E.vals, ord: pca.ord, cols: pca.cols.map((c) => c.n) }, {
-    pc: g.pca.pc,
-    asg: g.pca.asg,
-    vals: g.pca.vals,
-    ord: g.pca.ord,
-    cols: g.pca.cols,
-  });
+  check(
+    'pca',
+    { pc: pca.pc, asg: pca.asg, vals: pca.E.vals, ord: pca.ord, cols: pca.cols.map((c) => c.n) },
+    {
+      pc: g.pca.pc,
+      asg: g.pca.asg,
+      vals: g.pca.vals,
+      ord: g.pca.ord,
+      cols: g.pca.cols,
+    },
+  );
 
   ctx = prep(base, 31);
   const bo = await boRun(ctx, 6);
-  check('bo', { X: bo.X, y: bo.y, P: bo.P, hist: bo.hist, bi: bo.bi, nextU: bo.nextU, ls: bo.model.ls, nz: bo.model.nz }, {
-    X: g.bo.X,
-    y: g.bo.y,
-    P: g.bo.P,
-    hist: g.bo.hist,
-    bi: g.bo.bi,
-    nextU: g.bo.nextU,
-    ls: g.bo.ls,
-    nz: g.bo.nz,
-  });
+  check(
+    'bo',
+    { X: bo.X, y: bo.y, P: bo.P, hist: bo.hist, bi: bo.bi, nextU: bo.nextU, ls: bo.model.ls, nz: bo.model.nz },
+    {
+      X: g.bo.X,
+      y: g.bo.y,
+      P: g.bo.P,
+      hist: g.bo.hist,
+      bi: g.bo.bi,
+      nextU: g.bo.nextU,
+      ls: g.bo.ls,
+      nz: g.bo.nz,
+    },
+  );
 
   ctx = prep(base, 37);
   const ns = await nsgaRun(ctx);
   check(
     'nsga',
-    { pop: ns.pop.map((p) => ({ u: p.u, f: p.f, rank: p.rank, cd: p.cd })), front: ns.front.length, best: nsBest(ns.front, 50, 50, 50) },
+    {
+      pop: ns.pop.map((p) => ({ u: p.u, f: p.f, rank: p.rank, cd: p.cd })),
+      front: ns.front.length,
+      best: nsBest(ns.front, 50, 50, 50),
+    },
     { pop: g.nsga.pop, front: g.nsga.front, best: g.nsga.best },
   );
 
@@ -150,13 +172,26 @@ export async function runMlGolden(g: Golden, inp: MlInputs, tol: number): Promis
   const knn = await knnRun(ctx, 4);
   check(
     'knn',
-    { rows: knn.rows.map((r) => ({ i: r.i, dist: r.dist, sim: r.sim })), nb: knn.nb.map((r) => ({ i: r.i, motif: r.motif, open: r.open })), sm: knn.sm, so: knn.so },
+    {
+      rows: knn.rows.map((r) => ({ i: r.i, dist: r.dist, sim: r.sim })),
+      nb: knn.nb.map((r) => ({ i: r.i, motif: r.motif, open: r.open })),
+      sm: knn.sm,
+      so: knn.so,
+    },
     g.knn,
   );
 
   ctx = prep(base, 43);
   const sur = await surTrain(ctx, null);
-  check('sur', { err: sur.sur.err, pred: surPredict(sur.sur, ctx.S), ls: Object.fromEntries(Object.entries(sur.sur.mods).map(([k, m]) => [k, [m.ls, m.nz]])) }, g.sur);
+  check(
+    'sur',
+    {
+      err: sur.sur.err,
+      pred: surPredict(sur.sur, ctx.S),
+      ls: Object.fromEntries(Object.entries(sur.sur.mods).map(([k, m]) => [k, [m.ls, m.nz]])),
+    },
+    g.sur,
+  );
 
   ctx = prep(base, 47);
   check('par', await paretoSample(ctx, 36), g.par);
@@ -184,8 +219,25 @@ export async function runMlGolden(g: Golden, inp: MlInputs, tol: number): Promis
     const I = ctx.S.img!;
     check(
       'image',
-      { desc: ser(I.desc), matRank: I.matRank, panel: I.panel, K: Array.from(I.K), mask: Array.from(I.mask!), sim: imgSim(ctx.S, ctx.B!), ...snapAll(ctx) },
-      { desc: g.image.desc, matRank: g.image.matRank, panel: g.image.panel, K: g.image.K, mask: g.image.mask, sim: g.image.sim, S: g.image.S, M: g.image.M },
+      {
+        desc: ser(I.desc),
+        matRank: I.matRank,
+        panel: I.panel,
+        K: Array.from(I.K),
+        mask: Array.from(I.mask!),
+        sim: imgSim(ctx.S, ctx.B!),
+        ...snapAll(ctx),
+      },
+      {
+        desc: g.image.desc,
+        matRank: g.image.matRank,
+        panel: g.image.panel,
+        K: g.image.K,
+        mask: g.image.mask,
+        sim: g.image.sim,
+        S: g.image.S,
+        M: g.image.M,
+      },
     );
     const gm = gmmRun(I.L, I.w, I.h, ctx.S.segk);
     check('gmm', { mu: gm.G.mu, lab: Array.from(gm.G.lab), rank: gm.rank }, g.gmm);
@@ -205,7 +257,21 @@ export async function runMlGolden(g: Golden, inp: MlInputs, tol: number): Promis
     const e = S.epw;
     check(
       'epw',
-      { name: e.name, lat: e.lat, lon: e.lon, tz: e.tz, ghiA: e.ghiA, wdp: e.wdp, wsm: e.wsm, E50: e.E50, n: e.d.length, d0: e.d.slice(0, 30), d4000: e.d.slice(4000, 4030), M: ser(ctx.M), S: snapS(S) },
+      {
+        name: e.name,
+        lat: e.lat,
+        lon: e.lon,
+        tz: e.tz,
+        ghiA: e.ghiA,
+        wdp: e.wdp,
+        wsm: e.wsm,
+        E50: e.E50,
+        n: e.d.length,
+        d0: e.d.slice(0, 30),
+        d4000: e.d.slice(4000, 4030),
+        M: ser(ctx.M),
+        S: snapS(S),
+      },
       g.epw,
     );
     S.hourly = true;
@@ -277,7 +343,22 @@ export async function runMlGolden(g: Golden, inp: MlInputs, tol: number): Promis
       [0, 2],
       [1, 0.5],
     ]);
-    check('prim', { km: { asg: km.asg, C: km.C, inertia: km.inertia }, L, gp: { ls: gp.ls, nz: gp.nz, ll: gp.ll }, pred, iso, J, rr, k1, lab, hl }, g.prim);
+    check(
+      'prim',
+      {
+        km: { asg: km.asg, C: km.C, inertia: km.inertia },
+        L,
+        gp: { ls: gp.ls, nz: gp.nz, ll: gp.ll },
+        pred,
+        iso,
+        J,
+        rr,
+        k1,
+        lab,
+        hl,
+      },
+      g.prim,
+    );
   }
   {
     const c2 = prep(base, 1);

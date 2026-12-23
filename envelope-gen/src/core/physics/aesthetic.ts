@@ -73,7 +73,14 @@ export function aestheticOf(S: DesignParams, Bt: Build): AestheticResult {
   });
   const PP = Math.pow(2, H);
   const mass =
-      (Math.abs(S.taper) + Math.abs(S.twist) + Math.abs(S.shear) + S.setback + S.chamfer + Math.abs(S.bow) / 2 + S.wave / 2) / 200,
+      (Math.abs(S.taper) +
+        Math.abs(S.twist) +
+        Math.abs(S.shear) +
+        S.setback +
+        S.chamfer +
+        Math.abs(S.bow) / 2 +
+        S.wave / 2) /
+      200,
     rhythm = 1 - S.gv / 200,
     harm = clamp(0.5 * (1 - mass) + 0.5 * rhythm, 0, 1);
   const sD = Math.exp(-Math.pow((D - 1.65) / 0.25, 2)),

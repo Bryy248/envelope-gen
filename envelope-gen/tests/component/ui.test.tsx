@@ -14,9 +14,29 @@ describe('components', () => {
   });
   it('pill toggles mark the pressed option', () => {
     let v = 'a';
-    const { rerender } = render(<PillTabs label="Mode" items={[['a', 'A'], ['b', 'B']]} value={v} onChange={(x) => (v = x)} />);
+    const { rerender } = render(
+      <PillTabs
+        label="Mode"
+        items={[
+          ['a', 'A'],
+          ['b', 'B'],
+        ]}
+        value={v}
+        onChange={(x) => (v = x)}
+      />,
+    );
     fireEvent.click(screen.getByRole('button', { name: 'B' }));
-    rerender(<PillTabs label="Mode" items={[['a', 'A'], ['b', 'B']]} value={v} onChange={(x) => (v = x)} />);
+    rerender(
+      <PillTabs
+        label="Mode"
+        items={[
+          ['a', 'A'],
+          ['b', 'B'],
+        ]}
+        value={v}
+        onChange={(x) => (v = x)}
+      />,
+    );
     expect(screen.getByRole('button', { name: 'B' })).toHaveAttribute('aria-pressed', 'true');
   });
 });

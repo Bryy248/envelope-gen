@@ -100,7 +100,8 @@ export function drawSection(cv: HTMLCanvasElement, ctx: Ctx, width: number, mapM
   g.stroke();
   for (let n = 0; n < 60; n++) {
     const x = ((n + 0.5) / 60) * S.fd;
-    g.fillStyle = M.df(x) >= M.dft ? 'rgba(111,214,168,.75)' : M.df(x) >= 0.8 ? 'rgba(242,193,78,.7)' : 'rgba(224,69,47,.7)';
+    g.fillStyle =
+      M.df(x) >= M.dft ? 'rgba(111,214,168,.75)' : M.df(x) >= 0.8 ? 'rgba(242,193,78,.7)' : 'rgba(224,69,47,.7)';
     g.fillRect(L + (n / 60) * S.fd * k, y1 + 3, (S.fd * k) / 60 + 0.5, 9);
   }
   g.fillStyle = T.mut;
@@ -117,7 +118,11 @@ export function drawSection(cv: HTMLCanvasElement, ctx: Ctx, width: number, mapM
       ch = Math.min(14.5, (H - top - 34) / d.ny),
       ase = mapMode === 'ase';
     g.fillStyle = T.ink;
-    g.fillText(ase ? 'Floor plan · hours of direct sun ≥ 1000 lux (ASE sensors)' : 'Floor plan · daylight factor (sDA sensors)', L, top - 10);
+    g.fillText(
+      ase ? 'Floor plan · hours of direct sun ≥ 1000 lux (ASE sensors)' : 'Floor plan · daylight factor (sDA sensors)',
+      L,
+      top - 10,
+    );
     for (let j = 0; j < d.ny; j++)
       for (let i = 0; i < d.nx; i++) {
         const v = ase ? d.ase[j * d.nx + i] : d.df[j * d.nx + i],
@@ -136,7 +141,9 @@ export function drawSection(cv: HTMLCanvasElement, ctx: Ctx, width: number, mapM
     g.fillText('window', 4, top + 9);
     g.fillText('far wall', 4, top + d.ny * ch);
     g.fillText(
-      ase ? `ASE ${M.ASE.toFixed(0)} % of area (outlined ≥ 250 h)` : `sDA ${M.sDA.toFixed(0)} % (outlined cells meet DF ≥ ${d.dft.toFixed(1)} %)`,
+      ase
+        ? `ASE ${M.ASE.toFixed(0)} % of area (outlined ≥ 250 h)`
+        : `sDA ${M.sDA.toFixed(0)} % (outlined cells meet DF ≥ ${d.dft.toFixed(1)} %)`,
       L,
       top + d.ny * ch + 14,
     );

@@ -80,7 +80,11 @@ export function typologyValue(ctx: Ctx, T: string, el: FvElement, kd: OverlayMod
       case 'origami':
         return clamp(hB * (1 - 0.55 * (1 - eoNow(ctx))), 0, 1);
       case 'green':
-        return clamp(hB * (1 - 0.6 * (1 - Math.exp((-0.68 * S.grLAI * S.grCan) / 100))) * (1 - (0.3 * S.grIrr) / 100), 0, 1);
+        return clamp(
+          hB * (1 - 0.6 * (1 - Math.exp((-0.68 * S.grLAI * S.grCan) / 100))) * (1 - (0.3 * S.grIrr) / 100),
+          0,
+          1,
+        );
       case 'eggcrate':
         return clamp(hB * (1.1 - 0.7 * (el.d || S.egDepth / 100)), 0, 1);
       case 'etfe':

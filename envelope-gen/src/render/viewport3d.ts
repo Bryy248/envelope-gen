@@ -12,6 +12,20 @@ import { isFX, nFl } from '../core/physics/typology';
 import type { OverlayMode } from '../state/view';
 import { cellCol, eoNow, matCol, typologyColor, typologyValue } from './colors';
 import { T } from './theme';
+import { hasComponents, maskCanvas, zoneParts, type FacadeComponent, type Rect } from '../core/components';
+import { computeDesign } from '../core/evaluate';
+import { accessoryMeshes } from '../core/geometry/components';
+
+/** Planes keeping a facade rectangle (x right, y down from the top) in model space; three clips where n·p + c < 0. */
+function clipPlanes(S: { w: number; h: number }, r: Rect): THREE.Plane[] {
+  const e = 1e-3;
+  return [
+    new THREE.Plane(new THREE.Vector3(1, 0, 0), -(r.x0 - S.w / 2) + e),
+    new THREE.Plane(new THREE.Vector3(-1, 0, 0), r.x1 - S.w / 2 + e),
+    new THREE.Plane(new THREE.Vector3(0, 1, 0), -(S.h / 2 - r.y1) + e),
+    new THREE.Plane(new THREE.Vector3(0, -1, 0), S.h / 2 - r.y0 + e),
+  ];
+}
 
 const sq = Math.sqrt;
 export type CameraPreset = 'front' | 'oblique' | 'bird' | 'eye';
@@ -53,6 +67,8 @@ export class Viewport3D {
   private sc = new THREE.Scene();
   private cam = new THREE.PerspectiveCamera(40, 1, 0.1, 500);
   private grp = new THREE.Group();
+  /** CFD flow layer (render/flow3d.ts); origin at ground level below the model, follows the model group */
+  readonly flow = new THREE.Group();
   private sun = new THREE.DirectionalLight(0xfff2dd, 1.2);
   private kin: { m: THREE.Mesh; q: { cur?: number } }[] | null = null;
   private th = 0.5;
@@ -65,6 +81,12 @@ export class Viewport3D {
   private disposers: (() => void)[] = [];
   /** WebGL context lost (GPU reset, too many contexts): skip rendering until it is restored. */
   private lost = false;
+  /** clipping planes applied to materials created while drawing a v2 zone */
+  private clip: THREE.Plane[] | null = null;
+  /** The lost event fires asynchronously, so also ask the context itself (three r128 crashes compiling on a lost context). */
+  private get dead(): boolean {
+    return this.lost || this.r.getContext().isContextLost();
+  }
   /** last update arguments, replayed after a context restore */
   private last: { ctx: Ctx; kd: OverlayMode } | null = null;
 
@@ -72,9 +94,10 @@ export class Viewport3D {
     this.r = new THREE.WebGLRenderer({ antialias: true, alpha: true });
     this.r.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.r.shadowMap.enabled = true;
+    this.r.localClippingEnabled = true;
     el.appendChild(this.r.domElement);
     this.r.domElement.setAttribute('aria-hidden', 'true');
-    this.sc.add(this.grp);
+    this.sc.add(this.grp, this.flow);
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(2048, 2048);
     this.sc.add(this.sun, this.sun.target, new THREE.HemisphereLight(0xcfe3ff, 0x887766, 0.55));
@@ -125,13 +148,17 @@ export class Viewport3D {
   }
 
   render(): void {
-    if (this.lost) return;
+    if (this.dead) return;
     const c = this.cam;
     if (this.eye) {
       c.position.set(0, this.eye.y, this.eye.z);
       c.lookAt(0, Math.min(0, this.eye.y + 2), 0);
     } else {
-      c.position.set(Math.sin(this.th) * Math.cos(this.ph) * this.rad, Math.sin(this.ph) * this.rad, Math.cos(this.th) * Math.cos(this.ph) * this.rad);
+      c.position.set(
+        Math.sin(this.th) * Math.cos(this.ph) * this.rad,
+        Math.sin(this.ph) * this.rad,
+        Math.cos(this.th) * Math.cos(this.ph) * this.rad,
+      );
       c.lookAt(0, 0, 0);
     }
     this.r.render(this.sc, c);
@@ -168,6 +195,10 @@ export class Viewport3D {
 
   private mat(o: THREE.MeshStandardMaterialParameters): THREE.MeshStandardMaterial {
     const m = new THREE.MeshStandardMaterial(o);
+    if (this.clip) {
+      m.clippingPlanes = this.clip;
+      m.clipShadows = true;
+    }
     this.disposers.push(() => {
       if (m.map) m.map.dispose();
       m.dispose();
@@ -182,9 +213,8 @@ export class Viewport3D {
   /** Rebuild the model for the current result. Legacy `draw3d` and its wrappers. */
   update(ctx: Ctx, kd: OverlayMode): void {
     this.last = { ctx, kd };
-    if (this.lost) return;
+    if (this.dead) return;
     const S = ctx.S,
-      B = ctx.B!,
       SUN = ctx.SUN;
     const W0 = this.el.clientWidth || 600,
       H0 = this.el.clientHeight || 420;
@@ -193,7 +223,14 @@ export class Viewport3D {
     this.cam.updateProjectionMatrix();
     this.clear();
     const grp = this.grp;
-    const add = (g: THREE.BufferGeometry, c: THREE.MeshStandardMaterialParameters, x: number, y: number, z: number, sh?: boolean) => {
+    const add = (
+      g: THREE.BufferGeometry,
+      c: THREE.MeshStandardMaterialParameters,
+      x: number,
+      y: number,
+      z: number,
+      sh?: boolean,
+    ) => {
       const m = new THREE.Mesh(this.geo(g), this.mat(c)),
         p = warpPoint(S, x, y, z);
       m.position.set(p[0], p[1], p[2]);
@@ -201,6 +238,128 @@ export class Viewport3D {
       m.receiveShadow = true;
       grp.add(m);
     };
+    const zones = hasComponents(S) ? zoneParts(ctx, computeDesign) : [];
+    if (!zones.length) this.screen(ctx, kd);
+    const wg = this.geo(new THREE.ExtrudeGeometry(outlineShape(S), { depth: 0.2, bevelEnabled: false }));
+    wg.translate(-S.w / 2, -S.h / 2, -0.6);
+    warpGeom(S, wg);
+    const wall = new THREE.Mesh(wg, this.mat({ color: T.wall }));
+    wall.receiveShadow = true;
+    grp.add(wall);
+    const nf = nFl(S),
+      fh = S.h / nf,
+      wh = (fh * S.wwr) / 100;
+    for (let f = 0; f < nf; f++) {
+      const ym = f * fh + fh / 2,
+        sp = spanAt(S, S.h - ym);
+      if (sp[1] - sp[0] < 0.5) continue;
+      add(
+        new THREE.BoxGeometry(sp[1] - sp[0], wh, 0.05),
+        { color: 0x6d92a8, roughness: 0.1, metalness: 0.3 },
+        (sp[0] + sp[1]) / 2 - S.w / 2,
+        -S.h / 2 + ym,
+        -0.38,
+      );
+    }
+    if (S.fin > 0)
+      for (let x = S.fin; x < S.w; x += S.fin) {
+        const sp = spanAt(S, S.h / 2);
+        if (x < sp[0] || x > sp[1]) continue;
+        add(new THREE.BoxGeometry(0.04, S.h, S.finD / 100), { color: 0x44506a }, x - S.w / 2, 0, S.finD / 200, true);
+      }
+    for (let f = 0; f < nf; f++) {
+      const ym = f * fh + fh / 2,
+        sp = spanAt(S, S.h - ym),
+        wd = Math.max(0.5, sp[1] - sp[0]),
+        cx = (sp[0] + sp[1]) / 2 - S.w / 2;
+      if (S.oh > 0)
+        add(
+          new THREE.BoxGeometry(wd, 0.06, S.oh / 100),
+          { color: 0x44506a },
+          cx,
+          -S.h / 2 + ym + wh / 2,
+          S.oh / 200,
+          true,
+        );
+      if (S.pl > 0)
+        add(
+          new THREE.BoxGeometry(wd, 0.35, S.pl / 100),
+          { color: 0x4f9d6a },
+          cx,
+          -S.h / 2 + ym - wh / 2 - 0.15,
+          S.pl / 200,
+          true,
+        );
+    }
+    (
+      [
+        [S.c1h, S.c1d, S.c1w, S.c1x],
+        [S.c2h, S.c2d, S.c2w, S.c2x],
+      ] as const
+    ).forEach(([h, d, w, x]) => {
+      if (h > 0)
+        add(new THREE.BoxGeometry(w, h, 15), { color: 0xaab2bd, roughness: 0.9 }, x, -S.h / 2 + h / 2, d + 7.5, true);
+    });
+    add(new THREE.BoxGeometry(S.w, S.h, S.fd), { color: 0xbab4a6 }, 0, 0, -0.6 - S.fd / 2);
+    const gr = new THREE.Mesh(this.geo(new THREE.PlaneGeometry(260, 260)), this.mat({ color: 0x7b8b72 }));
+    gr.rotation.x = -Math.PI / 2;
+    gr.position.y = -S.h / 2 - 0.01;
+    gr.receiveShadow = true;
+    grp.add(gr);
+    const wr = (S.wd - S.az) * R;
+    if (kd === 'wind') {
+      const f = new THREE.Vector3(-Math.sin(wr), 0, Math.cos(wr)),
+        d = f.clone().negate();
+      for (let a = 0; a < 7; a++)
+        for (let b = 0; b < 5; b++) {
+          const gx = (a / 6 - 0.5) * S.w * 1.2,
+            gy = (b / 4 - 0.5) * S.h * 0.9,
+            z = clamp(S.h / 2 + gy, 3, 100),
+            L = Math.max(2, S.ws * Math.pow(z / 10, 0.25) * 1.1),
+            o = new THREE.Vector3(gx, gy, 0).add(f.clone().multiplyScalar(Math.max(S.w, S.h) * 0.7 + L));
+          grp.add(new THREE.ArrowHelper(d.clone(), o, L, 0x1d6fb8, L * 0.3, L * 0.15));
+        }
+    }
+    this.rad = Math.max(S.w, S.h) * (kd === 'wind' ? 2.4 : 1.9) * (S.c1h > 0 || S.c2h > 0 ? 1.4 : 1);
+    this.placeSun(ctx);
+    const s = this.sun.shadow.camera as THREE.OrthographicCamera,
+      e = Math.max(S.w, S.h, 60) * 1.3;
+    s.left = -e;
+    s.right = e;
+    s.top = e;
+    s.bottom = -e;
+    s.far = 260;
+    s.updateProjectionMatrix();
+    if (!zones.length && isFX(S)) this.typology(ctx, kd);
+    // v2 facade-type zones: each part drawn with its own design, clipped to its rectangles
+    const planes: THREE.Plane[] = [];
+    for (const part of zones)
+      for (const rc of part.rects) {
+        this.clip = clipPlanes(S, rc);
+        planes.push(...this.clip);
+        if (part.zone?.type === 'none') this.maskPlane(ctx, part.zone);
+        else {
+          this.screen(part.ctx, kd);
+          if (isFX(part.ctx.S)) this.typology(part.ctx, kd);
+        }
+        this.clip = null;
+      }
+    this.accessories(ctx);
+    this.extras(ctx);
+    if (planes.length) {
+      this.grp.updateMatrixWorld(true);
+      planes.forEach((pl) => pl.applyMatrix4(this.grp.matrixWorld));
+    }
+    this.flow.position.set(this.grp.position.x, this.grp.position.y - S.h / 2, this.grp.position.z);
+    this.sc.background = new THREE.Color(skyColorHex(SUN.al));
+    this.render();
+  }
+
+  /** The screen (perforated panels or kinetic blades) of one design. Zones call it once per clipped rectangle. */
+  private screen(ctx: Ctx, kd: OverlayMode): void {
+    const S = ctx.S,
+      B = ctx.B!,
+      grp = this.grp;
     if (S.ftype === 'kin' && B.kin) {
       this.kin = [];
       const kg = new THREE.Group();
@@ -262,77 +421,49 @@ export class Viewport3D {
       mesh.castShadow = mesh.receiveShadow = true;
       grp.add(mesh);
     }
-    const wg = this.geo(new THREE.ExtrudeGeometry(outlineShape(S), { depth: 0.2, bevelEnabled: false }));
-    wg.translate(-S.w / 2, -S.h / 2, -0.6);
-    warpGeom(S, wg);
-    const wall = new THREE.Mesh(wg, this.mat({ color: T.wall }));
-    wall.receiveShadow = true;
-    grp.add(wall);
-    const nf = nFl(S),
-      fh = S.h / nf,
-      wh = (fh * S.wwr) / 100;
-    for (let f = 0; f < nf; f++) {
-      const ym = f * fh + fh / 2,
-        sp = spanAt(S, S.h - ym);
-      if (sp[1] - sp[0] < 0.5) continue;
-      add(new THREE.BoxGeometry(sp[1] - sp[0], wh, 0.05), { color: 0x6d92a8, roughness: 0.1, metalness: 0.3 }, (sp[0] + sp[1]) / 2 - S.w / 2, -S.h / 2 + ym, -0.38);
-    }
-    if (S.fin > 0)
-      for (let x = S.fin; x < S.w; x += S.fin) {
-        const sp = spanAt(S, S.h / 2);
-        if (x < sp[0] || x > sp[1]) continue;
-        add(new THREE.BoxGeometry(0.04, S.h, S.finD / 100), { color: 0x44506a }, x - S.w / 2, 0, S.finD / 200, true);
+  }
+
+  /** v2 bare-glazing zone: the photo's openings as a textured plane just in front of the wall and glass. */
+  private maskPlane(ctx: Ctx, z: FacadeComponent): void {
+    const S = ctx.S,
+      cv = maskCanvas(z);
+    if (!cv) return;
+    const tex = new THREE.CanvasTexture(cv);
+    tex.magFilter = THREE.NearestFilter;
+    tex.minFilter = THREE.LinearFilter;
+    const r = z.region,
+      m = new THREE.Mesh(
+        this.geo(new THREE.PlaneGeometry(r.x1 - r.x0, r.y1 - r.y0)),
+        this.mat({ map: tex, roughness: 0.7, side: THREE.DoubleSide }),
+      );
+    const p = warpPoint(S, (r.x0 + r.x1) / 2 - S.w / 2, S.h / 2 - (r.y0 + r.y1) / 2, -0.33);
+    m.position.set(p[0], p[1], p[2]);
+    m.receiveShadow = true;
+    this.grp.add(m);
+  }
+
+  /** v2 accessory components (fins, louver bands, frame grids). */
+  private accessories(ctx: Ctx): void {
+    const S = ctx.S;
+    for (const a of accessoryMeshes(S)) {
+      const g = new THREE.BufferGeometry(),
+        pos = new Float32Array(a.pos.length);
+      for (let i = 0; i < a.pos.length; i += 3) {
+        const w = warpPoint(S, a.pos[i] - S.w / 2, S.h / 2 - a.pos[i + 1], a.pos[i + 2]);
+        pos[i] = w[0];
+        pos[i + 1] = w[1];
+        pos[i + 2] = w[2];
       }
-    for (let f = 0; f < nf; f++) {
-      const ym = f * fh + fh / 2,
-        sp = spanAt(S, S.h - ym),
-        wd = Math.max(0.5, sp[1] - sp[0]),
-        cx = (sp[0] + sp[1]) / 2 - S.w / 2;
-      if (S.oh > 0) add(new THREE.BoxGeometry(wd, 0.06, S.oh / 100), { color: 0x44506a }, cx, -S.h / 2 + ym + wh / 2, S.oh / 200, true);
-      if (S.pl > 0) add(new THREE.BoxGeometry(wd, 0.35, S.pl / 100), { color: 0x4f9d6a }, cx, -S.h / 2 + ym - wh / 2 - 0.15, S.pl / 200, true);
+      g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      g.computeVertexNormals();
+      const m = new THREE.Mesh(
+        this.geo(g),
+        this.mat({ color: new THREE.Color(a.color), roughness: 0.8, side: THREE.DoubleSide }),
+      );
+      m.castShadow = m.receiveShadow = true;
+      m.name = 'component:' + a.id;
+      this.grp.add(m);
     }
-    (
-      [
-        [S.c1h, S.c1d, S.c1w, S.c1x],
-        [S.c2h, S.c2d, S.c2w, S.c2x],
-      ] as const
-    ).forEach(([h, d, w, x]) => {
-      if (h > 0) add(new THREE.BoxGeometry(w, h, 15), { color: 0xaab2bd, roughness: 0.9 }, x, -S.h / 2 + h / 2, d + 7.5, true);
-    });
-    add(new THREE.BoxGeometry(S.w, S.h, S.fd), { color: 0xbab4a6 }, 0, 0, -0.6 - S.fd / 2);
-    const gr = new THREE.Mesh(this.geo(new THREE.PlaneGeometry(260, 260)), this.mat({ color: 0x7b8b72 }));
-    gr.rotation.x = -Math.PI / 2;
-    gr.position.y = -S.h / 2 - 0.01;
-    gr.receiveShadow = true;
-    grp.add(gr);
-    const wr = (S.wd - S.az) * R;
-    if (kd === 'wind') {
-      const f = new THREE.Vector3(-Math.sin(wr), 0, Math.cos(wr)),
-        d = f.clone().negate();
-      for (let a = 0; a < 7; a++)
-        for (let b = 0; b < 5; b++) {
-          const gx = (a / 6 - 0.5) * S.w * 1.2,
-            gy = (b / 4 - 0.5) * S.h * 0.9,
-            z = clamp(S.h / 2 + gy, 3, 100),
-            L = Math.max(2, S.ws * Math.pow(z / 10, 0.25) * 1.1),
-            o = new THREE.Vector3(gx, gy, 0).add(f.clone().multiplyScalar(Math.max(S.w, S.h) * 0.7 + L));
-          grp.add(new THREE.ArrowHelper(d.clone(), o, L, 0x1d6fb8, L * 0.3, L * 0.15));
-        }
-    }
-    this.rad = Math.max(S.w, S.h) * (kd === 'wind' ? 2.4 : 1.9) * (S.c1h > 0 || S.c2h > 0 ? 1.4 : 1);
-    this.placeSun(ctx);
-    const s = this.sun.shadow.camera as THREE.OrthographicCamera,
-      e = Math.max(S.w, S.h, 60) * 1.3;
-    s.left = -e;
-    s.right = e;
-    s.top = e;
-    s.bottom = -e;
-    s.far = 260;
-    s.updateProjectionMatrix();
-    if (isFX(S)) this.typology(ctx, kd);
-    this.extras(ctx);
-    this.sc.background = new THREE.Color(skyColorHex(SUN.al));
-    this.render();
   }
 
   private placeSun(ctx: Ctx): void {
@@ -340,14 +471,18 @@ export class Viewport3D {
       SUN = ctx.SUN;
     const r = SUN.az - S.az * R,
       up = SUN.al > 0,
-      v = new THREE.Vector3(-Math.sin(r) * Math.cos(SUN.al), Math.max(Math.sin(SUN.al), 0.02), Math.cos(r) * Math.cos(SUN.al)).normalize();
+      v = new THREE.Vector3(
+        -Math.sin(r) * Math.cos(SUN.al),
+        Math.max(Math.sin(SUN.al), 0.02),
+        Math.cos(r) * Math.cos(SUN.al),
+      ).normalize();
     this.sun.position.copy(v.multiplyScalar(80));
     this.sun.intensity = up ? (v.z > 0 ? 1.3 : 0.3) : 0;
   }
 
   /** Move the sun and re-pose kinetic blades without rebuilding (day animation). Legacy `sunTo3d`. */
   sunTo(ctx: Ctx): void {
-    if (this.lost) return;
+    if (this.dead) return;
     this.placeSun(ctx);
     if (this.kin) this.kin.forEach(({ m, q }) => (m.rotation.x = -q.cur! * R));
     this.sc.background = new THREE.Color(skyColorHex(ctx.SUN.al));
@@ -381,7 +516,8 @@ export class Viewport3D {
           if (ov.fold) it.sz = (it.sz ?? 1) * (1 + ov.fold / 45);
         }
       }
-      if (kd3 !== 'plain' && !it.col) it.col = typologyColor(typologyValue(ctx, Ty, { x: it.x, y: it.y, k: it.k, sx: it.sx, sy: it.sy }, kd3), kd3);
+      if (kd3 !== 'plain' && !it.col)
+        it.col = typologyColor(typologyValue(ctx, Ty, { x: it.x, y: it.y, k: it.k, sx: it.sx, sy: it.sy }, kd3), kd3);
     };
     const inst = (geo: THREE.BufferGeometry, mat: THREE.MeshStandardMaterial, items: Item[], sh?: boolean) => {
       if (!items.length) return;
@@ -416,30 +552,63 @@ export class Viewport3D {
       gg.translate(-W / 2, -H / 2, 0);
       const gl = new THREE.Mesh(
         gg,
-        M_({ color: 0xa6d8ee, transparent: true, opacity: kd3 === 'plain' ? 0.22 : 0.5, roughness: 0.05, metalness: 0.25, depthWrite: false, side: THREE.DoubleSide }),
+        M_({
+          color: 0xa6d8ee,
+          transparent: true,
+          opacity: kd3 === 'plain' ? 0.22 : 0.5,
+          roughness: 0.05,
+          metalness: 0.25,
+          depthWrite: false,
+          side: THREE.DoubleSide,
+        }),
       );
-      if (kd3 !== 'plain') (gl.material as THREE.MeshStandardMaterial).color.set(typologyColor(typologyValue(ctx, 'dsf', { x: W / 2, y: H / 2, k: 'skin' }, kd3), kd3));
+      if (kd3 !== 'plain')
+        (gl.material as THREE.MeshStandardMaterial).color.set(
+          typologyColor(typologyValue(ctx, 'dsf', { x: W / 2, y: H / 2, k: 'skin' }, kd3), kd3),
+        );
       const gp = P(W / 2, H / 2, zg);
       gl.position.set(gp[0], gp[1], gp[2]);
       t.add(gl);
       const it: Item[] = [];
       for (let x = 0; x <= W + 1e-6; x += 1.5) it.push({ x, y: H / 2, z: zg, sx: 0.05, sy: H, sz: 0.07 });
       for (let f = 0; f <= nf; f++) it.push({ x: W / 2, y: f * fh, z: zg, sx: W, sy: 0.06, sz: 0.07 });
-      if (v !== 'multi') for (let f = 0; f <= nf; f++) it.push({ x: W / 2, y: f * fh, z: z0 + cav / 2, sx: W, sy: 0.04, sz: cav });
-      else it.push({ x: W / 2, y: 0, z: z0 + cav / 2, sx: W, sy: 0.04, sz: cav }, { x: W / 2, y: H, z: z0 + cav / 2, sx: W, sy: 0.04, sz: cav });
-      if (v === 'shaft') for (let x = 4.5; x < W; x += 4.5) it.push({ x, y: H / 2, z: z0 + cav / 2, sx: 0.04, sy: H, sz: cav });
+      if (v !== 'multi')
+        for (let f = 0; f <= nf; f++) it.push({ x: W / 2, y: f * fh, z: z0 + cav / 2, sx: W, sy: 0.04, sz: cav });
+      else
+        it.push(
+          { x: W / 2, y: 0, z: z0 + cav / 2, sx: W, sy: 0.04, sz: cav },
+          { x: W / 2, y: H, z: z0 + cav / 2, sx: W, sy: 0.04, sz: cav },
+        );
+      if (v === 'shaft')
+        for (let x = 4.5; x < W; x += 4.5) it.push({ x, y: H / 2, z: z0 + cav / 2, sx: 0.04, sy: H, sz: cav });
       inst(box, M_({ color: 0x44506a, roughness: 0.5, metalness: 0.4 }), it, true);
       const dm: Item[] = [];
       for (let f = 0; f < nf; f++)
         dm.push(
           { x: W / 2, y: f * fh + 0.1, z: zg + 0.02, sx: W * 0.96, sy: 0.14 * Math.max(0.1, S.dsfBot / 100), sz: 0.03 },
-          { x: W / 2, y: (f + 1) * fh - 0.1, z: zg + 0.02, sx: W * 0.96, sy: 0.14 * Math.max(0.1, S.dsfTop / 100), sz: 0.03 },
+          {
+            x: W / 2,
+            y: (f + 1) * fh - 0.1,
+            z: zg + 0.02,
+            sx: W * 0.96,
+            sy: 0.14 * Math.max(0.1, S.dsfTop / 100),
+            sz: 0.03,
+          },
         );
       inst(box, M_({ color: 0x2e9d7a }), dm);
       const bs: Item[] = [],
         ns = Math.round(8 * bl);
       for (let f = 0; f < nf; f++)
-        for (let n = 1; n <= ns; n++) bs.push({ x: W / 2, y: (f + 0.15 + (0.7 * n) / (ns + 1)) * fh, z: z0 + cav * 0.5, rx: -0.5, sx: W * 0.97, sy: 0.012, sz: 0.1 });
+        for (let n = 1; n <= ns; n++)
+          bs.push({
+            x: W / 2,
+            y: (f + 0.15 + (0.7 * n) / (ns + 1)) * fh,
+            z: z0 + cav * 0.5,
+            rx: -0.5,
+            sx: W * 0.97,
+            sy: 0.012,
+            sz: 0.1,
+          });
       inst(box, M_({ color: 0x9aa3b2, roughness: 0.6 }), bs);
     } else if (Ty === 'bipv') {
       const cv = document.createElement('canvas');
@@ -469,9 +638,29 @@ export class Viewport3D {
       const sel = pvSel(S, B);
       B.cells.forEach((q) => {
         if (q.out || !sel.has(q.i + ',' + q.j)) return;
-        it.push({ x: q.x, y: q.y, z: z0 + 0.02 + q.ch * 0.45 * Math.sin(T_), rx: -T_, sx: q.cw * 0.94, sy: q.ch * 0.9, sz: 0.03 });
+        it.push({
+          x: q.x,
+          y: q.y,
+          z: z0 + 0.02 + q.ch * 0.45 * Math.sin(T_),
+          rx: -T_,
+          sx: q.cw * 0.94,
+          sy: q.ch * 0.9,
+          sz: 0.03,
+        });
       });
-      inst(box, M_({ color: col, map: tex, roughness: 0.25, metalness: 0.55, transparent: tech === 'thin', opacity: tech === 'thin' ? 0.55 : 1 }), it, true);
+      inst(
+        box,
+        M_({
+          color: col,
+          map: tex,
+          roughness: 0.25,
+          metalness: 0.55,
+          transparent: tech === 'thin',
+          opacity: tech === 'thin' ? 0.55 : 1,
+        }),
+        it,
+        true,
+      );
     } else if (Ty === 'origami') {
       const p = origP(S),
         L = lattice(S, S.orGrid, p),
@@ -500,7 +689,14 @@ export class Viewport3D {
         else {
           const w = o.p[1][0] - o.p[0][0],
             h = o.p[2][1] - o.p[0][1];
-          it.push({ x: o.p[0][0] + w / 2, y: o.p[0][1] + h / 2, z: z0 + (sys === 'mod' ? 0.09 : 0.03), sx: w * 0.97, sy: h * 0.97, sz: sys === 'mod' ? 0.18 : 0.05 });
+          it.push({
+            x: o.p[0][0] + w / 2,
+            y: o.p[0][1] + h / 2,
+            z: z0 + (sys === 'mod' ? 0.09 : 0.03),
+            sx: w * 0.97,
+            sy: h * 0.97,
+            sz: sys === 'mod' ? 0.18 : 0.05,
+          });
         }
       });
       inst(box, M_({ color: pc, roughness: 0.9 }), it);
@@ -527,7 +723,10 @@ export class Viewport3D {
       B.cells.forEach((q) => {
         if (q.out) return;
         const d = egDep(S, B, q.x, q.y);
-        it.push({ x: q.x, y: q.y - q.ch / 2, z: z0 + d / 2, rx: ch, sx: q.cw, sy: th, sz: d }, { x: q.x - q.cw / 2, y: q.y, z: z0 + d / 2, sx: th, sy: q.ch, sz: d });
+        it.push(
+          { x: q.x, y: q.y - q.ch / 2, z: z0 + d / 2, rx: ch, sx: q.cw, sy: th, sz: d },
+          { x: q.x - q.cw / 2, y: q.y, z: z0 + d / 2, sx: th, sy: q.ch, sz: d },
+        );
       });
       inst(box, M_({ color: MATERIALS[S.mat][4], roughness: 0.5, metalness: 0.45 }), it, true);
     } else if (Ty === 'etfe') {
@@ -562,14 +761,36 @@ export class Viewport3D {
         const f = 1 - l * 0.16;
         inst(
           g,
-          M_({ color: 0xcfe8ff, transparent: true, opacity: 0.2, roughness: 0.1, metalness: 0.1, side: THREE.DoubleSide, depthWrite: false }),
-          cells.map((q) => ({ x: q[0], y: q[1], z: z0 + 0.04 + l * 0.03, sx: (w / 2) * 0.96 * f, sy: (h / 2) * 0.96 * f, sz: bg * f })),
+          M_({
+            color: 0xcfe8ff,
+            transparent: true,
+            opacity: 0.2,
+            roughness: 0.1,
+            metalness: 0.1,
+            side: THREE.DoubleSide,
+            depthWrite: false,
+          }),
+          cells.map((q) => ({
+            x: q[0],
+            y: q[1],
+            z: z0 + 0.04 + l * 0.03,
+            sx: (w / 2) * 0.96 * f,
+            sy: (h / 2) * 0.96 * f,
+            sz: bg * f,
+          })),
         );
       }
       inst(
         g,
         M_({ color: 0xffffff, map: tex, transparent: true, alphaTest: 0.5, roughness: 0.3, side: THREE.DoubleSide }),
-        cells.map((q) => ({ x: q[0], y: q[1], z: z0 + 0.04, sx: (w / 2) * 0.962, sy: (h / 2) * 0.962, sz: bg * 1.004 })),
+        cells.map((q) => ({
+          x: q[0],
+          y: q[1],
+          z: z0 + 0.04,
+          sx: (w / 2) * 0.962,
+          sy: (h / 2) * 0.962,
+          sz: bg * 1.004,
+        })),
       );
       const fr_: Item[] = [];
       for (let i = 0; i <= nx; i++) fr_.push({ x: i * w, y: H / 2, z: z0 + 0.04, sx: 0.06, sy: H, sz: 0.08 });
@@ -590,9 +811,15 @@ export class Viewport3D {
       const base = t.children.slice().filter((c) => {
         const m = c as THREE.Mesh;
         const g = m.geometry as THREE.BufferGeometry & { parameters?: { depth?: number } };
-        return !(g && (g.type === 'PlaneGeometry' || (g.type === 'BoxGeometry' && g.parameters?.depth === 15))) && c.type !== 'ArrowHelper';
+        return (
+          !(g && (g.type === 'PlaneGeometry' || (g.type === 'BoxGeometry' && g.parameters?.depth === 15))) &&
+          c.type !== 'ArrowHelper'
+        );
       });
-      const core = new THREE.Mesh(this.geo(new THREE.BoxGeometry(W - 0.05, H, W - 0.05)), this.mat({ color: 0xbab4a6, roughness: 0.9 }));
+      const core = new THREE.Mesh(
+        this.geo(new THREE.BoxGeometry(W - 0.05, H, W - 0.05)),
+        this.mat({ color: 0xbab4a6, roughness: 0.9 }),
+      );
       core.position.set(0, 0, cz);
       t.add(core);
       [1, 2, 3].forEach((k) => {
@@ -608,7 +835,10 @@ export class Viewport3D {
     }
     if (S.useOsm && ctx.osm.boxes.length)
       ctx.osm.boxes.forEach((b) => {
-        const m = new THREE.Mesh(this.geo(new THREE.BoxGeometry(b[1] - b[0], b[3] - b[2], b[5] - b[4])), this.mat({ color: 0x9aa3b0, roughness: 0.9 }));
+        const m = new THREE.Mesh(
+          this.geo(new THREE.BoxGeometry(b[1] - b[0], b[3] - b[2], b[5] - b[4])),
+          this.mat({ color: 0x9aa3b0, roughness: 0.9 }),
+        );
         m.position.set((b[0] + b[1]) / 2, (b[2] + b[3]) / 2, (b[4] + b[5]) / 2);
         m.castShadow = m.receiveShadow = true;
         t.add(m);
@@ -621,7 +851,14 @@ export class Viewport3D {
             ? { x: o.p[0][0], y: H / 2, z: -0.5, sx: 0.07, sy: H, sz: 0.1 }
             : o.k === 'trans'
               ? { x: W / 2, y: o.p[0][1], z: -0.5, sx: W, sy: 0.06, sz: 0.1 }
-              : { x: (o.p[0][0] + o.p[1][0]) / 2, y: (o.p[0][1] + o.p[2][1]) / 2, z: -0.52, sx: 0.12, sy: 0.12, sz: 0.12 },
+              : {
+                  x: (o.p[0][0] + o.p[1][0]) / 2,
+                  y: (o.p[0][1] + o.p[2][1]) / 2,
+                  z: -0.52,
+                  sx: 0.12,
+                  sy: 0.12,
+                  sz: 0.12,
+                },
         );
       const im = new THREE.InstancedMesh(box, mat, items.length),
         d = new THREE.Object3D();
@@ -640,7 +877,7 @@ export class Viewport3D {
   }
 
   resize(): void {
-    if (this.lost) return;
+    if (this.dead) return;
     const W0 = this.el.clientWidth || 600,
       H0 = this.el.clientHeight || 420;
     this.r.setSize(W0, H0);
@@ -659,11 +896,17 @@ export class Viewport3D {
   }
 }
 
+let glProbe: boolean | null = null;
+/** Probe once: each probe creates a WebGL context and browsers cap how many stay alive. */
 export const webglAvailable = (): boolean => {
+  if (glProbe !== null) return glProbe;
   try {
-    const c = document.createElement('canvas');
-    return !!(c.getContext('webgl2') || c.getContext('webgl'));
+    const c = document.createElement('canvas'),
+      g = (c.getContext('webgl2') || c.getContext('webgl')) as WebGLRenderingContext | null;
+    g?.getExtension('WEBGL_lose_context')?.loseContext();
+    glProbe = !!g;
   } catch {
-    return false;
+    glProbe = false;
   }
+  return glProbe;
 };

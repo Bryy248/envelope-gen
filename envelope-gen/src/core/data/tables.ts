@@ -105,7 +105,16 @@ export const DESIGN_DAYS: readonly (readonly [string, number])[] = [
 ];
 
 /** SNI 6389 Jakarta solar factor table by azimuth. Legacy `SNI`. */
-export const SNI_SF: Record<number, number> = { 0: 130, 45: 113, 90: 112, 135: 97, 180: 97, 225: 176, 270: 243, 315: 211 };
+export const SNI_SF: Record<number, number> = {
+  0: 130,
+  45: 113,
+  90: 112,
+  135: 97,
+  180: 97,
+  225: 176,
+  270: 243,
+  315: 211,
+};
 
 export type FacadeType = 'perf' | 'kin' | 'dsf' | 'bipv' | 'origami' | 'green' | 'eggcrate' | 'etfe';
 export const FACADE_TYPES: FacadeType[] = ['perf', 'kin', 'dsf', 'bipv', 'origami', 'green', 'eggcrate', 'etfe'];
@@ -190,8 +199,31 @@ export const GOALS: readonly (readonly [GoalKey, string])[] = [
 
 /** Shapes offered in the outline dialog (grid units, 0.5 m each... see dialog). Legacy `SHP`. */
 export const OUTLINE_SHAPES: Record<'rect' | 'trap' | 'L' | 'pent', readonly (readonly [number, number])[]> = {
-  rect: [[0, 0], [20, 0], [20, 14], [0, 14]],
-  trap: [[4, 0], [24, 0], [28, 16], [0, 16]],
-  L: [[0, 0], [12, 0], [12, 10], [24, 10], [24, 20], [0, 20]],
-  pent: [[10, 0], [22, 8], [18, 20], [2, 20], [0, 8]],
+  rect: [
+    [0, 0],
+    [20, 0],
+    [20, 14],
+    [0, 14],
+  ],
+  trap: [
+    [4, 0],
+    [24, 0],
+    [28, 16],
+    [0, 16],
+  ],
+  L: [
+    [0, 0],
+    [12, 0],
+    [12, 10],
+    [24, 10],
+    [24, 20],
+    [0, 20],
+  ],
+  pent: [
+    [10, 0],
+    [22, 8],
+    [18, 20],
+    [2, 20],
+    [0, 8],
+  ],
 };

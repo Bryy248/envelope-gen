@@ -179,8 +179,14 @@ export type PresetPatch = Partial<DesignParams>;
 
 /** Quick-start presets. Legacy `PRE` (top-level). */
 export const PRESETS: readonly (readonly [string, PresetPatch])[] = [
-  ['West shield', { motif: 'hex', open: 30, depth: 50, gdir: 'top', gstr: 60, sz: 20, cl: 30, gv: 15, asp: 100, wwr: 50 }],
-  ['Clean grid', { motif: 'square', open: 45, depth: 25, sz: 0, cl: 0, gv: 0, asp: 100, gstr: 0, gdir: 'none', angle: 0 }],
+  [
+    'West shield',
+    { motif: 'hex', open: 30, depth: 50, gdir: 'top', gstr: 60, sz: 20, cl: 30, gv: 15, asp: 100, wwr: 50 },
+  ],
+  [
+    'Clean grid',
+    { motif: 'square', open: 45, depth: 25, sz: 0, cl: 0, gv: 0, asp: 100, gstr: 0, gdir: 'none', angle: 0 },
+  ],
   ['Organic', { motif: 'mixed', open: 40, sz: 70, cl: 75, gv: 55, asp: 110, gdir: 'right', gstr: 50 }],
   ['Louvers', { motif: 'kinetic', open: 45, depth: 60, angle: 40, sz: 0, cl: 0, gv: 20, gstr: 30, gdir: 'top' }],
   [

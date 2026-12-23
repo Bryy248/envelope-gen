@@ -28,7 +28,7 @@ test('landing shows six start options, all enabled', async ({ page }) => {
   for (const c of await page.locator('.lg-card').all()) await expect(c).toBeEnabled();
 });
 
-test('precedent input matches the facade to a reference photo', async ({ page }) => {
+test('precedent input rebuilds the facade from a reference photo', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('envgen_tour', '1'));
   await page.goto('/');
   // A synthetic facade photo: grey wall with a 4×3 grid of dark windows.
@@ -48,10 +48,22 @@ test('precedent input matches the facade to a reference photo', async ({ page })
   await (await chooser).setFiles({ name: 'precedent.png', mimeType: 'image/png', buffer: Buffer.from(b64, 'base64') });
   await expect(page.getByRole('button', { name: 'Design', exact: true })).toBeVisible();
   await expect(page.locator('#g-motif')).toHaveAttribute('open', '');
-  await expect(page.getByRole('button', { name: 'Re-match to image' })).toBeVisible({ timeout: 30_000 });
+  const report = page.locator('.precedent');
+  await expect(report).toBeVisible({ timeout: 30_000 });
+  await expect(report).toContainText(/Front view: openings \d+ % overlap/);
   await expect(page.locator('.jobbar')).toHaveCount(0, { timeout: 30_000 });
-  await expect(page.locator('#g-motif .note').first()).not.toHaveText(/Press Generate model/);
   await expect(page.getByText(/failed/)).toHaveCount(0);
+  // the photo became a bare-glazing zone, listed with the components
+  await expect(page.getByText(/Composite model: Bare glazing \(no screen\) 100 %/)).toBeVisible();
+  // relabel the window cluster as wall and rebuild: the openings disappear from the model
+  const glassSelect = report
+    .locator('select')
+    .filter({ has: page.locator('option:checked', { hasText: 'Glass / opening' }) })
+    .first();
+  await glassSelect.selectOption('solid');
+  await report.getByRole('button', { name: /Rebuild with corrected labels/ }).click();
+  await expect(report).toContainText(/glass [0-9] % of the facade|Openings/);
+  await expect(page.locator('.jobbar')).toHaveCount(0, { timeout: 30_000 });
 });
 
 test('preset and slider change the result', async ({ page }) => {
@@ -71,7 +83,7 @@ test('preset and slider change the result', async ({ page }) => {
 
 test('every section renders', async ({ page }) => {
   await enter(page);
-  for (const s of ['Performance', 'Insights', 'Cities', 'Library', 'Compare', 'Savings', 'Export', 'Design']) {
+  for (const s of ['Performance', 'Insights', 'Library', 'Compare', 'Savings', 'Export', 'Design']) {
     await page.getByRole('button', { name: s, exact: true }).click();
     await expect(page.locator('main')).toBeVisible();
   }
@@ -86,7 +98,7 @@ test('auto-design runs in the worker with progress and applies the result', asyn
   await page.getByRole('button', { name: /Auto-design for my goal/ }).click();
   await expect(page.locator('.jobbar')).toBeVisible();
   // the UI stays responsive while the worker runs
-  await page.getByRole('button', { name: 'Cities', exact: true }).click();
+  await page.getByRole('button', { name: 'Insights', exact: true }).click();
   await page.getByRole('button', { name: 'Design', exact: true }).click();
   await expect(page.locator('.jobbar')).toBeHidden({ timeout: 60_000 });
   await expect.poll(() => ottv(page)).not.toBe(before);
@@ -168,4 +180,112 @@ test('compare all 8 facade types runs in the worker and can be applied', async (
   const rows = page.locator('table tbody tr');
   await expect(rows).toHaveCount(8);
   await rows.first().getByRole('button', { name: 'Use' }).click();
+});
+
+test('a failing metric opens the search dialog, finds options and can restore', async ({ page }) => {
+  await enter(page);
+  const fail = page.locator('.tile.fail').first();
+  await expect(fail).toBeVisible();
+  const before = await ottv(page);
+  await fail.click();
+  const dlg = page.getByRole('dialog', { name: /Find a passing option/ });
+  await expect(dlg).toBeVisible();
+  await expect(dlg.locator('.fix-chart circle').first()).toBeVisible();
+  await expect(dlg.getByRole('button', { name: 'Try another option' })).toBeVisible({ timeout: 60_000 });
+  await expect(dlg.locator('.fix-status')).toHaveText(/passes|stopped improving|rounds/);
+  await expect(dlg.locator('.fix-opt')).toHaveCount(1);
+  await dlg.getByRole('button', { name: 'Try another option' }).click();
+  await expect(dlg.locator('.fix-opt')).toHaveCount(2, { timeout: 60_000 });
+  await dlg.getByRole('button', { name: 'Restore original' }).click();
+  await expect.poll(() => ottv(page)).toBe(before);
+  await dlg.getByRole('button', { name: 'Use this' }).first().click();
+  await dlg.getByRole('button', { name: 'Done' }).click();
+  await expect(dlg).toBeHidden();
+});
+
+test('CFD preview runs in its worker, can pause, and feeds Performance', async ({ page }) => {
+  await enter(page);
+  await page.getByRole('group', { name: 'Dimension' }).getByRole('button', { name: '3D' }).click();
+  await page.getByRole('group', { name: 'Overlay' }).getByRole('button', { name: 'Wind', exact: true }).click();
+  const status = page.locator('.cfd-status');
+  await expect(status).toContainText(/Iteration [\d,]+/, { timeout: 30_000 });
+  await expect(page.locator('.flow-legend')).toBeVisible();
+  await page.getByRole('button', { name: 'Pause' }).click();
+  await expect(status).toContainText('Paused');
+  // one frame may still be in flight when the click lands
+  await page.waitForTimeout(400);
+  const paused = await status.textContent();
+  await page.waitForTimeout(1500);
+  await expect(status).toHaveText(paused!);
+  await page.getByRole('button', { name: 'Resume' }).click();
+  await expect(status).toContainText(/settled|Stopped at/, { timeout: 90_000 });
+  await page.getByRole('button', { name: 'Performance', exact: true }).click();
+  await expect(page.getByText('Pedestrian wind (mean / fastest 5 %)')).toBeVisible();
+  await expect(page.getByText(/lower is better · CFD preview/)).toBeVisible();
+});
+
+test('facade components: fins, louvers and a type zone change the result and survive export', async ({ page }) => {
+  await enter(page);
+  const before = await ottv(page);
+  await page.locator('#g-comp > summary').click();
+  await page.getByRole('button', { name: '+ Vertical fins' }).click();
+  await page.getByRole('button', { name: '+ Facade type zone' }).click();
+  const items = page.locator('.comp-item');
+  await items.nth(0).getByLabel('Depth').fill('1');
+  await items.nth(1).getByLabel('Facade type').selectOption('green');
+  await items.nth(1).getByLabel('Right').fill('6');
+  await expect.poll(() => ottv(page)).toBeLessThan(before);
+  await expect(page.getByText(/Composite model: .*Living Green Facade/)).toBeVisible();
+  await page.getByRole('button', { name: 'Export', exact: true }).click();
+  const card = page.locator('.card', { has: page.getByRole('heading', { name: 'OBJ 3D mesh', exact: true }) });
+  const [dl] = await Promise.all([
+    page.waitForEvent('download'),
+    card.getByRole('button', { name: 'Download' }).click(),
+  ]);
+  const file = await dl.path();
+  const text = (await import('node:fs')).readFileSync(file!, 'utf8');
+  expect(text).toContain('o COMPONENT_FIN_');
+});
+
+test('Performance has a Ground truth subtab that reproduces the model', async ({ page }) => {
+  await enter(page);
+  await page.getByRole('button', { name: 'Performance', exact: true }).click();
+  const tabs = page.getByRole('tablist', { name: 'Performance views' });
+  await tabs.getByRole('tab', { name: 'Ground truth' }).click();
+  await expect(tabs.getByRole('tab', { name: 'Ground truth' })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByText(/(\d+) of \1 results match the model bit for bit/)).toBeVisible();
+  await expect(page.locator('.gt-check.bad')).toHaveCount(0);
+  // keyboard: arrow keys move between tabs and selection follows focus
+  await tabs.getByRole('tab', { name: 'Ground truth' }).focus();
+  await page.keyboard.press('ArrowLeft');
+  await expect(tabs.getByRole('tab', { name: 'Performance' })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('tabpanel', { name: 'Performance' })).toBeVisible();
+  await page.keyboard.press('ArrowRight');
+  await expect(tabs.getByRole('tab', { name: 'Ground truth' })).toHaveAttribute('aria-selected', 'true');
+  const panel = page.getByRole('tabpanel', { name: 'Ground truth' });
+  const [dl] = await Promise.all([
+    page.waitForEvent('download'),
+    panel.getByRole('button', { name: 'CSV', exact: true }).click(),
+  ]);
+  expect(dl.suggestedFilename()).toMatch(/-ground-truth\.csv$/);
+});
+
+test('turning 2D + 3D back on keeps the 3D view inside the viewport, and OTTV shows its trend', async ({ page }) => {
+  await enter(page);
+  const split = page.getByLabel('2D + 3D together');
+  if (await split.isChecked()) await split.uncheck();
+  await page.getByRole('group', { name: 'Dimension' }).getByRole('button', { name: '3D' }).click();
+  await split.check();
+  await expect
+    .poll(async () => {
+      const vp = (await page.locator('#viewport').boundingBox())!,
+        v3 = (await page.locator('.view3d').boundingBox())!;
+      return v3.x + v3.width <= vp.x + vp.width + 1;
+    })
+    .toBe(true);
+  await page.getByRole('button', { name: 'West shield' }).click();
+  await page.getByRole('button', { name: 'Clean grid' }).click();
+  const trend = page.locator('.rail-right .trend-svg[role="img"]');
+  await expect(trend).toHaveAttribute('aria-label', /OTTV over the last \d+ changes/);
+  await expect(page.locator('.rail-right .trend-chg')).toContainText(/vs previous|no change/);
 });

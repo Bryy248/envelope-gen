@@ -65,7 +65,11 @@ export function pcaItems(
   const items: PcaItem[] = variants.map((v) => ({ P: v.P as PcaItem['P'], m: v.M as PcaItem['m'], name: v.name }));
   if (includeDoe || items.length < 4)
     doe.forEach((r, i) =>
-      items.push({ P: { ...S, ...r.p, epw: null, img: null } as PcaItem['P'], m: r.m as unknown as PcaItem['m'], name: 'sample ' + (i + 1) }),
+      items.push({
+        P: { ...S, ...r.p, epw: null, img: null } as PcaItem['P'],
+        m: r.m as unknown as PcaItem['m'],
+        name: 'sample ' + (i + 1),
+      }),
     );
   return items;
 }
@@ -92,7 +96,9 @@ export function pcaRun(items: PcaItem[], kWanted: number, rng: Rng): PcaResult |
   const Z = items.map((_it, i) => cols.map((c) => (c.v[i] - mean(c.v)) / sdNZ(c.v))),
     n = Z.length,
     d = cols.length,
-    Cv = Array.from({ length: d }, (_a, a) => Array.from({ length: d }, (_b, b) => Z.reduce((s, r) => s + r[a] * r[b], 0) / (n - 1)));
+    Cv = Array.from({ length: d }, (_a, a) =>
+      Array.from({ length: d }, (_b, b) => Z.reduce((s, r) => s + r[a] * r[b], 0) / (n - 1)),
+    );
   const E = jacobi(Cv),
     ord = E.vals.map((_v, i) => i).sort((a, b) => E.vals[b] - E.vals[a]),
     tot = E.vals.reduce((a, b) => a + Math.max(b, 0), 0),

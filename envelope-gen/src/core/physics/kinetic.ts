@@ -20,7 +20,13 @@ export function kinArr(Bk: Build): KinArrays {
   return (Bk._a = { n, o, jt, kw });
 }
 
-export function kinMix(S: DesignParams, Bk: Build, tg: number, phi: number, ap: number): { fb: number; fd: number; tm: number } {
+export function kinMix(
+  S: DesignParams,
+  Bk: Build,
+  tg: number,
+  phi: number,
+  ap: number,
+): { fb: number; fd: number; tm: number } {
   const a = kinArr(Bk),
     c = S.kcl / 100,
     cm = S.kmode === 'cluster';
@@ -40,7 +46,12 @@ export function kinMix(S: DesignParams, Bk: Build, tg: number, phi: number, ap: 
   return { fb: fb / a.n, fd: fd / a.n, tm: tm / a.n };
 }
 
-export function kinAnnual(ctx: Ctx, Bk: Build, blk: BlockFn | null | undefined, lat?: number): { block: number; T: number; theta: number } {
+export function kinAnnual(
+  ctx: Ctx,
+  Bk: Build,
+  blk: BlockFn | null | undefined,
+  lat?: number,
+): { block: number; T: number; theta: number } {
   const S = ctx.S;
   const a = kinArr(Bk);
   if (!a.n) return { block: 0.3, T: 0.7, theta: 45 };
@@ -71,7 +82,12 @@ export function kinAnnual(ctx: Ctx, Bk: Build, blk: BlockFn | null | undefined, 
   return { block: clamp(1 - T, 0, 0.95), T, theta: w ? tsum / w : 45 };
 }
 
-export function kinHour(S: DesignParams, r: SunHour, blk: BlockFn | null | undefined, Bk: Build): { fb: number; fd: number } {
+export function kinHour(
+  S: DesignParams,
+  r: SunHour,
+  blk: BlockFn | null | undefined,
+  Bk: Build,
+): { fb: number; fd: number } {
   const cs = Math.cos(r.az - S.az * R),
     phi = cs > 0 ? Math.min(90, Math.atan(Math.tan(r.al) / cs) / R) : 0,
     tg = kinGlobal(S, r.al, r.az, r.dni, r.dhi, r.ghi, blk),

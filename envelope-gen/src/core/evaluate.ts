@@ -9,6 +9,7 @@ import { build } from './geometry/facade';
 import { imgSim, matSimOf } from './image/match';
 import { aestheticOf } from './physics/aesthetic';
 import { calc } from './physics/calc';
+import { blendMetrics, zoneParts } from './components';
 import { runoffScoreFor } from './physics/wind';
 import type { DesignParams, Metrics } from './types';
 
@@ -22,6 +23,8 @@ export function computeDesign(ctx: Ctx): Metrics {
   }
   ctx.SUN = sunPos(S.lat, DESIGN_DAYS[S.mon][1], S.hr);
   ctx.B = build(ctx);
+  // v2 bare-glazing zone: no screen in front of the glass
+  if (ctx.noScreen) ctx.B.oavg = 1;
   const blk = ctxBlock(ctx),
     sf = solarFactor(ctx, blk);
   const M = calc(ctx, ctx.B, sf, S.lat, blk);
@@ -29,6 +32,23 @@ export function computeDesign(ctx: Ctx): Metrics {
   ctx.M = M;
   ctx.SUN = sunPos(S.lat, DESIGN_DAYS[S.mon][1], S.hr);
   ctx.RUNOFF = null;
+  // v2: facade-type zones are computed as their own designs and blended by area
+  const parts = zoneParts(ctx, computeDesign);
+  if (parts.length) {
+    const blended = blendMetrics(
+      parts.map((p) => ({ M: p.zone ? p.ctx.M! : M, w: p.share })),
+      M,
+    );
+    blended.composite = {
+      parts: parts.map((p) => ({
+        type: p.zone?.type === 'none' ? ('none' as const) : p.ctx.S.ftype,
+        share: p.share,
+        zone: p.zone ? p.zone.id : null,
+      })),
+    };
+    ctx.M = blended;
+    return blended;
+  }
   return M;
 }
 
@@ -108,8 +128,20 @@ export function scoreParams(ctx: Ctx, p: Partial<DesignParams>): ScoreResult {
     windRisk = clamp(Mt.load / 2.5, 0, 1),
     runoffRisk = runoffScoreFor(ctx, Bt);
   let score =
-    heatScore - windRisk * 0.25 - runoffRisk * 0.2 + (S.aes / 100) * AES.score * 0.5 + (S.imgw / 100) * (SIM * 0.6 + MATS * 0.3);
-  const r: ScoreResult = { score, aes: AES.score, sim: SIM, red: Mt.red, load: Mt.load, open: Bt.oavg, runoff: runoffRisk };
+    heatScore -
+    windRisk * 0.25 -
+    runoffRisk * 0.2 +
+    (S.aes / 100) * AES.score * 0.5 +
+    (S.imgw / 100) * (SIM * 0.6 + MATS * 0.3);
+  const r: ScoreResult = {
+    score,
+    aes: AES.score,
+    sim: SIM,
+    red: Mt.red,
+    load: Mt.load,
+    open: Bt.oavg,
+    runoff: runoffRisk,
+  };
   const m = ctx.lastCalc;
   if (m && isFinite(r.score)) {
     score = r.score + goalBonus(m, S.goal);
@@ -179,7 +211,8 @@ export function evalFull(ctx: Ctx, p: Partial<DesignParams>, city?: number | nul
 }
 
 /** Composite score used by KNN. Legacy `compScore`. */
-export const compScore = (m: EvalSummary): number => m.red / 100 - clamp(m.load / 2.5, 0, 1) * 0.25 - m.runoff * 0.2 + 0.2 * m.aes;
+export const compScore = (m: EvalSummary): number =>
+  m.red / 100 - clamp(m.load / 2.5, 0, 1) * 0.25 - m.runoff * 0.2 + 0.2 * m.aes;
 
 /** Full metrics for a candidate (albedo reset to the material default). Legacy `evalCand` (v3). */
 export function evalCand(ctx: Ctx, p: Partial<DesignParams>): Metrics {

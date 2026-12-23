@@ -64,8 +64,8 @@ export function OutlineDialog() {
         onClick={(e) => {
           if (closed) return;
           const r = e.currentTarget.getBoundingClientRect(),
-            x = Math.round((((e.clientX - r.left) / r.width) * CW) / PS * 2) / 2,
-            y = Math.round((((e.clientY - r.top) / r.height) * CH) / PS * 2) / 2;
+            x = Math.round(((((e.clientX - r.left) / r.width) * CW) / PS) * 2) / 2,
+            y = Math.round(((((e.clientY - r.top) / r.height) * CH) / PS) * 2) / 2;
           if (pts.length >= 3 && Math.hypot(x - pts[0][0], y - pts[0][1]) < 1.2) setClosed(true);
           else setPts([...pts, [x, y]]);
         }}

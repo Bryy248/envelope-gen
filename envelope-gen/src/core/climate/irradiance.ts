@@ -25,7 +25,8 @@ export function Qv(lat: number, az: number, ghi: number, blk: BlockFn | null | u
 /** Reference: Jakarta west facade. Legacy `QREF`. */
 export const QREF = Qv(-6.21, 270, 1750, null);
 /** Solar factor from latitude/orientation/GHI, scaled so Jakarta west = 243 (SNI). Legacy `SFof`. */
-export const SFof = (lat: number, az: number, ghi: number, blk?: BlockFn | null): number => (243 * Qv(lat, az, ghi, blk)) / QREF;
+export const SFof = (lat: number, az: number, ghi: number, blk?: BlockFn | null): number =>
+  (243 * Qv(lat, az, ghi, blk)) / QREF;
 
 /** Annual vertical irradiation from the loaded EPW. Legacy `Qh` (reads S.epw). */
 export function Qh(S: DesignParams, az: number, blk: BlockFn | null | undefined): number {
@@ -121,7 +122,11 @@ export const autoWind = (l: number): { wd: number; ws: number } => {
 export function solarFactor(ctx: Ctx, blk: BlockFn | null): number {
   const S = ctx.S;
   const n = nearest(S);
-  return S.sfsrc === 'sni' ? SNI_SF[S.az] : S.epw ? (243 * Qh(S, S.az, blk)) / QREF : SFof(S.lat, S.az, CITIES[n.i][3], blk);
+  return S.sfsrc === 'sni'
+    ? SNI_SF[S.az]
+    : S.epw
+      ? (243 * Qh(S, S.az, blk)) / QREF
+      : SFof(S.lat, S.az, CITIES[n.i][3], blk);
 }
 
 /** Solar factor for another azimuth of the 360° envelope. Legacy `sfFor` (v3). */
@@ -164,9 +169,9 @@ export function hvOf(ctx: Ctx, blk: BlockFn | null | undefined, lat: number | nu
 }
 
 /** Annual GHI. Legacy `ghiOf`. */
-export const ghiOf = (S: DesignParams, lat: number | null | undefined): number => (S.epw ? S.epw.ghiA : cityOf(S, lat)[3]);
+export const ghiOf = (S: DesignParams, lat: number | null | undefined): number =>
+  S.epw ? S.epw.ghiA : cityOf(S, lat)[3];
 
 /** Cosine of incidence of the design sun on the facade. Legacy `sunInc`. */
 export const sunInc = (S: DesignParams, SUN: SunPos | null): number =>
   SUN && SUN.al > 0 ? Math.max(0, Math.cos(SUN.az - S.az * R)) * Math.cos(SUN.al) : 0;
-

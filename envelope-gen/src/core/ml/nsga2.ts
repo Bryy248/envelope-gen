@@ -21,7 +21,8 @@ export function nds(pop: { f: number[]; rank?: number; cd?: number }[]): number[
     dom: number[][] = pop.map(() => []),
     cnt = new Array<number>(n).fill(0),
     fr: number[][] = [[]];
-  const dm = (a: { f: number[] }, b: { f: number[] }) => a.f.every((v, i) => v <= b.f[i]) && a.f.some((v, i) => v < b.f[i]);
+  const dm = (a: { f: number[] }, b: { f: number[] }) =>
+    a.f.every((v, i) => v <= b.f[i]) && a.f.some((v, i) => v < b.f[i]);
   for (let i = 0; i < n; i++)
     for (let j = 0; j < n; j++) {
       if (i === j) continue;
@@ -83,7 +84,10 @@ export async function nsgaRun(ctx: Ctx, o?: JobOptions): Promise<NsgaResult> {
   nds(pop);
   for (let g = 0; g < G; g++) {
     checkAbort(o);
-    o?.onProgress?.(`NSGA-II generation ${g + 1}/${G} (population ${N}, ${(g + 1) * N + N} physics evaluations so far)…`, (g + 1) / (G + 1));
+    o?.onProgress?.(
+      `NSGA-II generation ${g + 1}/${G} (population ${N}, ${(g + 1) * N + N} physics evaluations so far)…`,
+      (g + 1) / (G + 1),
+    );
     await o?.tick?.();
     const kids: Individual[] = [],
       tour = () => {

@@ -3,7 +3,6 @@ import { create } from 'zustand';
 import type { Box6, LayerTargets } from '../core/context';
 import { DEFAULT_TARGETS } from '../core/context';
 import { defaultParams } from '../core/data/defaults';
-import type { CityRank } from '../core/evaluate';
 import type { Variant } from '../core/export/tables';
 import type { BoState, Doe, Sensitivity } from '../core/ml/doe';
 import type { GmmResult } from '../core/ml/gmm';
@@ -49,7 +48,6 @@ export interface ResultState {
   SUN: SunPos | null;
   rev: number;
   computing: boolean;
-  ranks: CityRank[] | null;
   fast: { ottv: [number, number]; sDA: [number, number] } | null;
   /** OTTV of the last 30 results (legacy `HIST`) */
   hist: number[];
@@ -64,12 +62,11 @@ export const useResult = create<ResultState>(() => ({
   SUN: null,
   rev: 0,
   computing: false,
-  ranks: null,
   fast: null,
 }));
 
 // ------------------------------------------------------------------ ui
-export type Section = 'design' | 'performance' | 'insights' | 'cities' | 'library' | 'compare' | 'savings' | 'export';
+export type Section = 'design' | 'performance' | 'insights' | 'library' | 'compare' | 'savings' | 'export';
 export type StartPath = 'quick' | 'manual' | 'precedent' | 'compare' | 'site' | 'import';
 export type BrushMode = null | 'open' | 'solid' | 'select';
 export type Currency = 'USD' | 'IDR';

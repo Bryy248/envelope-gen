@@ -3,9 +3,18 @@ import { markTourSeen, tourSeen } from '../../state/actions';
 import { useUi } from '../../state/stores';
 
 const STEPS: [string, string][] = [
-  ['1 · Switch sections', 'Use the tabs at the top to move between Design, Performance, Insights, Cities, Library, Compare, Savings and Export.'],
-  ['2 · Read the quick tiles', 'The tiles beside the model show Cooling, Daylight, Glare, Wind and Payback. Click a red or amber tile to tune that metric.'],
-  ['3 · Explore and export', 'Use the overlay tabs (Daylight, Glare, Sun hours…) to see results on the facade, then save a variant or export it.'],
+  [
+    '1 · Switch sections',
+    'Use the tabs at the top to move between Design, Performance, Insights, Library, Compare, Savings and Export.',
+  ],
+  [
+    '2 · Read the quick tiles',
+    'The tiles beside the model show Cooling, Daylight, Glare, Wind and Payback. Click a red or amber tile to tune that metric.',
+  ],
+  [
+    '3 · Explore and export',
+    'Use the overlay tabs (Daylight, Glare, Sun hours…) to see results on the facade, then save a variant or export it.',
+  ],
 ];
 
 /** First-visit tour, shown once (localStorage `envgen_tour`). */
@@ -33,7 +42,11 @@ export function Tour() {
         <button type="button" className="btn small" onClick={end}>
           Skip tour
         </button>
-        <button type="button" className="btn small primary" onClick={() => (step < STEPS.length - 1 ? setStep(step + 1) : end())}>
+        <button
+          type="button"
+          className="btn small primary"
+          onClick={() => (step < STEPS.length - 1 ? setStep(step + 1) : end())}
+        >
           {step < STEPS.length - 1 ? 'Next' : 'Got it'}
         </button>
       </div>

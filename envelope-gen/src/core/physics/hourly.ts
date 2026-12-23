@@ -1,4 +1,5 @@
 // 8,760-hour (or 365-day synthetic) single-zone heat balance + hourly illuminance. Legacy `hourlyRun`.
+import { accBlock } from '../components';
 import { clamp, R } from '../../lib/math';
 import { synthHours } from '../climate/sun';
 import { MATERIALS } from '../data/tables';
@@ -16,7 +17,12 @@ export interface HourlyResult {
   occH: number;
 }
 
-export function hourlyRun(S: DesignParams, block0: number, blk: BlockFn | null | undefined, Bk: Build | null): HourlyResult {
+export function hourlyRun(
+  S: DesignParams,
+  block0: number,
+  blk: BlockFn | null | undefined,
+  Bk: Build | null,
+): HourlyResult {
   const A = area(S),
     wwr = S.wwr / 100,
     mt = MATERIALS[S.mat],
@@ -42,7 +48,10 @@ export function hourlyRun(S: DesignParams, block0: number, blk: BlockFn | null |
     sc0 = SC0;
   const b1 = ((0.9 * S.finD) / 100 / Math.max(S.fin, 0.1)) * (0.5 + 0.5 * Math.abs(Math.sin(S.az * R))),
     bo1 = (S.oh / 160) * (0.5 + 0.5 * Math.abs(Math.cos(S.az * R))),
-    bAdd = S.fin > 0 || S.oh > 0 ? 1 - (1 - clamp(S.fin > 0 ? b1 : 0, 0, 0.6)) * (1 - clamp(S.oh > 0 ? bo1 : 0, 0, 0.6)) : 0;
+    bAdd0 =
+      S.fin > 0 || S.oh > 0 ? 1 - (1 - clamp(S.fin > 0 ? b1 : 0, 0, 0.6)) * (1 - clamp(S.oh > 0 ? bo1 : 0, 0, 0.6)) : 0,
+    acc = accBlock(S),
+    bAdd = acc > 0 ? 1 - (1 - bAdd0) * (1 - acc) : bAdd0;
   for (const r of Hs) {
     if (r.al <= 0) continue;
     const blocked = blk && blk(r),
@@ -50,7 +59,11 @@ export function hourlyRun(S: DesignParams, block0: number, blk: BlockFn | null |
       Ivert = beam + 0.5 * r.dhi + 0.1 * r.ghi,
       ta = r.ta != null ? r.ta : 28;
     const KH = KL ? kinHour(S, r, blk, KL) : null,
-      Qs = (KL ? SC0 * (beam * (1 - KH!.fb) + (0.5 * r.dhi + 0.1 * r.ghi) * (1 - KH!.fd)) * wwr * A : Ivert * sc * wwr * A) * (1 - bAdd),
+      Qs =
+        (KL
+          ? SC0 * (beam * (1 - KH!.fb) + (0.5 * r.dhi + 0.1 * r.ghi) * (1 - KH!.fd)) * wwr * A
+          : Ivert * sc * wwr * A) *
+        (1 - bAdd),
       Qs0 = Ivert * sc0 * wwr * A,
       Qcond = Ua * (ta - S.tset),
       occFlag = occ(r.h != null ? r.h : 0);

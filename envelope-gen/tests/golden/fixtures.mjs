@@ -24,7 +24,9 @@ export function physicsScenarios() {
   const out = [];
   PRESET_NAMES.forEach((_, p) =>
     TYPES.forEach((t) =>
-      CITIES.forEach((c) => ORIENTS.forEach((az) => out.push({ id: `p${p}-${t}-c${c}-az${az}`, preset: p, type: t, city: c, az }))),
+      CITIES.forEach((c) =>
+        ORIENTS.forEach((az) => out.push({ id: `p${p}-${t}-c${c}-az${az}`, preset: p, type: t, city: c, az })),
+      ),
     ),
   );
   // Deck case study: west facade in Jakarta, WWR 55 %.
@@ -48,13 +50,55 @@ export function physicsScenarios() {
     az: 270,
     extra: { fin: 1.5, finD: 40, oh: 60, pl: 30, c1h: 30, c1d: 15, c2h: 20, c2d: 30, mat2: 'terra', msplit: 40 },
   });
-  out.push({ id: 'edge-polygon', preset: null, type: 'perf', city: 0, az: 180, extra: { polyN: [[0.1, 0], [0.9, 0], [1, 1], [0, 1]] } });
-  out.push({ id: 'edge-env360-glz', preset: null, type: 'perf', city: 0, az: 270, extra: { env360: true, glz: 'dle' } });
-  out.push({ id: 'edge-env360-bipv', preset: null, type: 'bipv', city: 11, az: 90, extra: { env360: true, glz: 'cus', gU: 1.2, gSHGC: 0.3 } });
+  out.push({
+    id: 'edge-polygon',
+    preset: null,
+    type: 'perf',
+    city: 0,
+    az: 180,
+    extra: {
+      polyN: [
+        [0.1, 0],
+        [0.9, 0],
+        [1, 1],
+        [0, 1],
+      ],
+    },
+  });
+  out.push({
+    id: 'edge-env360-glz',
+    preset: null,
+    type: 'perf',
+    city: 0,
+    az: 270,
+    extra: { env360: true, glz: 'dle' },
+  });
+  out.push({
+    id: 'edge-env360-bipv',
+    preset: null,
+    type: 'bipv',
+    city: 11,
+    az: 90,
+    extra: { env360: true, glz: 'cus', gU: 1.2, gSHGC: 0.3 },
+  });
   out.push({ id: 'edge-sni', preset: null, type: 'perf', city: 0, az: 315, extra: { sfsrc: 'sni' } });
-  out.push({ id: 'edge-kin-global', preset: 4, type: 'kin', city: 0, az: 270, extra: { kmode: 'global', kadapt: false, kaper: 30 } });
+  out.push({
+    id: 'edge-kin-global',
+    preset: 4,
+    type: 'kin',
+    city: 0,
+    az: 270,
+    extra: { kmode: 'global', kadapt: false, kaper: 30 },
+  });
   out.push({ id: 'edge-kin-rect', preset: 4, type: 'kin', city: 11, az: 180, extra: { kshape: 'rect', kskew: 10 } });
-  out.push({ id: 'edge-overrides', preset: 0, type: 'perf', city: 0, az: 270, extra: { ov: { '3,2': { rot: 30, sc: 150, dx: 0.1 }, '5,4': { fold: 40 } }, sel: '3,2' } });
+  out.push({
+    id: 'edge-overrides',
+    preset: 0,
+    type: 'perf',
+    city: 0,
+    az: 270,
+    extra: { ov: { '3,2': { rot: 30, sc: 150, dx: 0.1 }, '5,4': { fold: 40 } }, sel: '3,2' },
+  });
   out.push({ id: 'edge-goal-hr', preset: 2, type: 'green', city: 0, az: 270, extra: { goal: 'bal', hr: 9, mon: 1 } });
   return out;
 }
@@ -89,7 +133,43 @@ export function syntheticEPW() {
         const ill = n % 97 === 0 ? 999999 : Math.round(dhi * 115);
         // An injected spike so the outlier detector has something to find.
         const ghiOut = n % 1499 === 0 ? 1600 : ghi;
-        const row = [2005, m, d, h, 60, 'A7A7', ta, 24, 80, 100800, 0, 0, 400, ghiOut, dni, dhi, 0, 0, ill, 0, wd, ws, 5, 5, 9999, 77777, 9, 999999999, 40, 0.2, 0, 88, 0.2, 0, 1.0];
+        const row = [
+          2005,
+          m,
+          d,
+          h,
+          60,
+          'A7A7',
+          ta,
+          24,
+          80,
+          100800,
+          0,
+          0,
+          400,
+          ghiOut,
+          dni,
+          dhi,
+          0,
+          0,
+          ill,
+          0,
+          wd,
+          ws,
+          5,
+          5,
+          9999,
+          77777,
+          9,
+          999999999,
+          40,
+          0.2,
+          0,
+          88,
+          0.2,
+          0,
+          1.0,
+        ];
         lines.push(row.join(','));
       }
   return lines.join('\n');

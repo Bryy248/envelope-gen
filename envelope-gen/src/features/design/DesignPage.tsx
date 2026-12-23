@@ -1,9 +1,10 @@
-import { Card, DeltaChip, KpiCard, Status } from '../../components/ui';
+import { Card, DeltaChip, ErrorBoundary, KpiCard, Status } from '../../components/ui';
 import { useResult, useUi } from '../../state/stores';
 import { ControlPanel } from './ControlPanel';
 import { OutlineDialog } from './OutlineDialog';
 import { Glance, LayersPanel, NextStep, SitePlan, SunAndSection, TypicalSection } from './Panels';
 import { Viewport } from './Viewport';
+import { OttvTrend } from './OttvTrend';
 
 export function DesignPage() {
   const M = useResult((s) => s.M);
@@ -17,7 +18,18 @@ export function DesignPage() {
       <div className="studio">
         <ControlPanel />
         <div className="grid" style={{ minWidth: 0 }}>
-          <Viewport />
+          <ErrorBoundary
+            fallback={
+              <Card title="Model view" small>
+                <p className="note">
+                  The 3D view stopped (the browser lost its WebGL context). Reload the page to bring it back; your
+                  design is kept in the other panels.
+                </p>
+              </Card>
+            }
+          >
+            <Viewport />
+          </ErrorBoundary>
           <NextStep />
           <SunAndSection />
           <LayersPanel />
@@ -28,10 +40,16 @@ export function DesignPage() {
             value={fast ? fast.ottv[0].toFixed(1) : M.ottv.toFixed(1)}
             unit="W/m²"
             chip={<DeltaChip value={-M.red} better={M.red > 0} digits={0} />}
+            trend={<OttvTrend />}
             caption={
               <>
                 <Status level={ov} /> SNI limit 35 W/m² · bare glazing {M.base.toFixed(1)}
-                {fast && <span className="fastbadge"> · fast estimate ±{fast.ottv[1].toFixed(1)}, release the slider for the full simulation</span>}
+                {fast && (
+                  <span className="fastbadge">
+                    {' '}
+                    · fast estimate ±{fast.ottv[1].toFixed(1)}, release the slider for the full simulation
+                  </span>
+                )}
                 {computing && <span className="fastbadge"> · hourly simulation running</span>}
                 {M.hourly && !computing && <span className="fastbadge"> · hourly simulation</span>}
               </>

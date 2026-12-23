@@ -12,29 +12,64 @@ import { engine } from '../../state/engine';
 import { useDesign, useResult, useUi } from '../../state/stores';
 import { makeView, viewDim, viewMode, type OverlayMode } from '../../state/view';
 import { HOUR } from './sliderDefs';
+import type { FixMetric } from '../../core/fixMetric';
+import { openFix } from '../fix/store';
 
-const lvl = (v: number, g: number, o: number, lowGood: boolean): Level => (lowGood ? (v <= g ? 'g' : v <= o ? 'o' : 'r') : v >= g ? 'g' : v >= o ? 'o' : 'r');
+const lvl = (v: number, g: number, o: number, lowGood: boolean): Level =>
+  lowGood ? (v <= g ? 'g' : v <= o ? 'o' : 'r') : v >= g ? 'g' : v >= o ? 'o' : 'r';
 
 /** Results at a glance with one-click fixes. Legacy `glance` (v5). */
 export function Glance() {
   const M = useResult((s) => s.M);
   const ftype = useDesign((s) => s.params.ftype);
   if (!M || !M.comfort) return null;
-  const chips: [string, string, Level, string][] = [
-    ['Cooling', M.ottv.toFixed(1) + ' W/m²', lvl(M.ottv, 35, 45, true), 'SNI limit 35'],
-    ['Daylight', M.sDA.toFixed(0) + ' %', lvl(M.sDA, 55, 40, false), 'sDA, goal ≥ 55'],
-    ['Direct sun', M.ASE.toFixed(0) + ' %', lvl(M.ASE, 10, 20, true), 'ASE, goal ≤ 10'],
-    ['Glare', (M.dgp || 0).toFixed(0) + ' %', lvl(M.dgp || 0, 35, 45, true), 'DGP, goal < 35'],
-    ['Comfort', M.comfort.ppd.toFixed(0) + ' %', lvl(M.comfort.ppd, 10, 20, true), 'people dissatisfied'],
-    ['Payback', M.pay > 99 ? '> 99 yr' : M.pay.toFixed(1) + ' yr', lvl(M.pay, 8, 15, true), 'cost recovery'],
+  // [label, value, level, caption, metric to fix, its pass threshold]
+  const chips: [string, string, Level, string, FixMetric, number][] = [
+    ['Cooling', M.ottv.toFixed(1) + ' W/m²', lvl(M.ottv, 35, 45, true), 'SNI limit 35', 'cooling', 35],
+    ['Daylight', M.sDA.toFixed(0) + ' %', lvl(M.sDA, 55, 40, false), 'sDA, goal ≥ 55', 'daylight', 55],
+    ['Direct sun', M.ASE.toFixed(0) + ' %', lvl(M.ASE, 10, 20, true), 'ASE, goal ≤ 10', 'glare', 10],
+    ['Glare', (M.dgp || 0).toFixed(0) + ' %', lvl(M.dgp || 0, 35, 45, true), 'DGP, goal < 35', 'dgp', 35],
+    [
+      'Comfort',
+      M.comfort.ppd.toFixed(0) + ' %',
+      lvl(M.comfort.ppd, 10, 20, true),
+      'people dissatisfied',
+      'comfort',
+      10,
+    ],
+    [
+      'Payback',
+      M.pay > 99 ? '> 99 yr' : M.pay.toFixed(1) + ' yr',
+      lvl(M.pay, 8, 15, true),
+      'cost recovery',
+      'payback',
+      8,
+    ],
   ];
   const tips: [string, string, () => void][] = [];
   const has = (l: string) => tips.some((t) => t[1] === l);
-  if (M.ottv > 35) tips.push([`Cooling load is ${M.ottv.toFixed(1)} W/m², above the 35 W/m² SNI limit.`, 'More shading', () => adjustShading(1)]);
-  if (M.ASE > 20 && !has('More shading')) tips.push([`Direct sun reaches ${M.ASE.toFixed(0)} % of the room.`, 'More shading', () => adjustShading(1)]);
-  if (M.sDA < 40 && !has('More shading')) tips.push([`Only ${M.sDA.toFixed(0)} % of the floor gets enough daylight.`, 'More daylight', () => adjustShading(-1)]);
-  if ((M.dgp || 0) > 45) tips.push([`Glare probability is ${(M.dgp || 0).toFixed(0)} %.`, 'Tinted glass', () => change({ glz: 'dt' })]);
-  if (M.comfort.ppd > 15) tips.push([`${M.comfort.ppd.toFixed(0)} % of people near the window would feel uncomfortable.`, 'Low-E glass', () => change({ glz: 'dle' })]);
+  if (M.ottv > 35)
+    tips.push([
+      `Cooling load is ${M.ottv.toFixed(1)} W/m², above the 35 W/m² SNI limit.`,
+      'More shading',
+      () => adjustShading(1),
+    ]);
+  if (M.ASE > 20 && !has('More shading'))
+    tips.push([`Direct sun reaches ${M.ASE.toFixed(0)} % of the room.`, 'More shading', () => adjustShading(1)]);
+  if (M.sDA < 40 && !has('More shading'))
+    tips.push([
+      `Only ${M.sDA.toFixed(0)} % of the floor gets enough daylight.`,
+      'More daylight',
+      () => adjustShading(-1),
+    ]);
+  if ((M.dgp || 0) > 45)
+    tips.push([`Glare probability is ${(M.dgp || 0).toFixed(0)} %.`, 'Tinted glass', () => change({ glz: 'dt' })]);
+  if (M.comfort.ppd > 15)
+    tips.push([
+      `${M.comfort.ppd.toFixed(0)} % of people near the window would feel uncomfortable.`,
+      'Low-E glass',
+      () => change({ glz: 'dle' }),
+    ]);
   if (M.pay > 15)
     tips.push([
       `Payback is over ${Math.floor(M.pay)} years. Try a cheaper material or fewer panels.`,
@@ -48,16 +83,34 @@ export function Glance() {
   return (
     <Card title="Results at a glance" small>
       <div className="tiles">
-        {chips.map(([t, v, l, cap]) => (
-          <div key={t} className="tile" style={{ cursor: 'default' }}>
-            <span className="lbl">{t}</span>
-            <b>{v}</b>
-            <span className="row" style={{ gap: 6 }}>
-              <Status level={l} />
-              <span className="lbl">{cap}</span>
-            </span>
-          </div>
-        ))}
+        {chips.map(([t, v, l, cap, fk, tg]) =>
+          l === 'g' ? (
+            <div key={t} className="tile" style={{ cursor: 'default' }}>
+              <span className="lbl">{t}</span>
+              <b>{v}</b>
+              <span className="row" style={{ gap: 6 }}>
+                <Status level={l} />
+                <span className="lbl">{cap}</span>
+              </span>
+            </div>
+          ) : (
+            <button
+              key={t}
+              type="button"
+              className="tile fail"
+              onClick={() => openFix(fk, tg)}
+              title="Search for a passing option without changing the facade type"
+            >
+              <span className="lbl">{t}</span>
+              <b>{v}</b>
+              <span className="row" style={{ gap: 6 }}>
+                <Status level={l} />
+                <span className="lbl">{cap}</span>
+              </span>
+              <span className="fix-go">Find a passing option →</span>
+            </button>
+          ),
+        )}
       </div>
       <div style={{ display: 'grid', gap: 8, marginTop: 12 }}>
         {tips.length ? (
@@ -93,7 +146,8 @@ export function NextStep() {
   else if (M.sDA < 40 || M.ASE > 25 || M.ottv > 45)
     msg = (
       <>
-        Next: <b>tune the weakest metric</b>. Click its red or amber tile in Performance to improve that one metric and keep the design.
+        Next: <b>tune the weakest metric</b>. Click its red or amber tile in Performance to improve that one metric and
+        keep the design.
       </>
     );
   else
@@ -154,7 +208,11 @@ export function LayersPanel() {
                 />
               </label>
             ))}
-            <button type="button" className="btn small" onClick={() => setTargets({ ...xt, [cur]: { ...DEFAULT_TARGETS[cur] } })}>
+            <button
+              type="button"
+              className="btn small"
+              onClick={() => setTargets({ ...xt, [cur]: { ...DEFAULT_TARGETS[cur] } })}
+            >
               Reset
             </button>
           </div>
@@ -180,7 +238,10 @@ export function LayersPanel() {
                   <td>{l.n}</td>
                   <td className="num">{l.fmt(s.mean)}</td>
                   <td>
-                    <Status level={t} text={`${{ g: 'Pass', o: 'Check', r: 'Review' }[t]} · ${(s.ok * 100).toFixed(0)} % in range`} />
+                    <Status
+                      level={t}
+                      text={`${{ g: 'Pass', o: 'Check', r: 'Review' }[t]} · ${(s.ok * 100).toFixed(0)} % in range`}
+                    />
                   </td>
                   <td className="num">{selc ? l.fmt(layerVal(engine, k, selc)) : '–'}</td>
                 </tr>
@@ -199,7 +260,9 @@ export function LayersPanel() {
           </tbody>
         </table>
       </div>
-      <p className="note">Click a row to show that layer in 2D and 3D. Click a panel in the elevation to compare it across all layers.</p>
+      <p className="note">
+        Click a row to show that layer in 2D and 3D. Click a panel in the elevation to compare it across all layers.
+      </p>
     </Card>
   );
 }
@@ -223,14 +286,22 @@ export function SitePlan() {
     fw = S.w * sc,
     fh = 6;
   return (
-    <svg viewBox={`0 0 ${W} ${H}`} width="100%" height={H} role="img" aria-label={`Site plan: facade faces ${ORIENTATIONS[S.az]}, ${bx.length} context blocks.`}>
+    <svg
+      viewBox={`0 0 ${W} ${H}`}
+      width="100%"
+      height={H}
+      role="img"
+      aria-label={`Site plan: facade faces ${ORIENTATIONS[S.az]}, ${bx.length} context blocks.`}
+    >
       <rect x="2" y="2" width={W - 4} height={H - 4} fill="none" stroke="var(--line)" rx="8" />
       {bx.map(([, d, w, x], i) => {
         const bw = w * sc,
           bh = Math.min(34, d * sc * 0.6 + 10),
           bx0 = cx + x * sc - bw / 2,
           by0 = fy - fh - bh - d * sc * 0.22;
-        return <rect key={i} x={bx0} y={by0} width={bw} height={bh} fill="var(--bg-raised)" stroke="var(--line)" rx="2" />;
+        return (
+          <rect key={i} x={bx0} y={by0} width={bw} height={bh} fill="var(--bg-raised)" stroke="var(--line)" rx="2" />
+        );
       })}
       <rect x={cx - fw / 2} y={fy - fh} width={fw} height={fh} fill="var(--blue)" rx="2" />
       <text x={cx} y={fy + 12} textAnchor="middle" fontSize="9.5" fill="var(--text-muted)">
@@ -266,7 +337,13 @@ export function TypicalSection() {
     ty = fy - fb * sc,
     wx = 70;
   return (
-    <svg viewBox={`0 0 ${W} ${H}`} width="100%" height={H} role="img" aria-label={`Typical floor section, ${fb.toFixed(2)} m floor to floor.`}>
+    <svg
+      viewBox={`0 0 ${W} ${H}`}
+      width="100%"
+      height={H}
+      role="img"
+      aria-label={`Typical floor section, ${fb.toFixed(2)} m floor to floor.`}
+    >
       <rect x={wx} y={ty} width={wall} height={fy - ty} fill="var(--text)" />
       <rect x={wx} y={fy} width="90" height={slab} fill="var(--bg-raised)" stroke="var(--line)" />
       <rect x={wx} y={ty - slab} width="90" height={slab} fill="var(--bg-raised)" stroke="var(--line)" />
@@ -274,7 +351,14 @@ export function TypicalSection() {
       {oh > 1 && <rect x={wx - oh} y={ty - slab - 4} width={oh + wall} height="4" fill="var(--amber)" />}
       {hasFin && <rect x={wx + wall + 3} y={ty + 6} width={finD} height="3" fill="var(--green)" />}
       <line x1={wx - 14} y1={ty} x2={wx - 14} y2={fy} stroke="var(--text-muted)" strokeWidth=".7" />
-      <text x={wx - 18} y={(ty + fy) / 2} textAnchor="end" fontSize="9" fill="var(--text-muted)" transform={`rotate(-90 ${wx - 18} ${(ty + fy) / 2})`}>
+      <text
+        x={wx - 18}
+        y={(ty + fy) / 2}
+        textAnchor="end"
+        fontSize="9"
+        fill="var(--text-muted)"
+        transform={`rotate(-90 ${wx - 18} ${(ty + fy) / 2})`}
+      >
         {fb.toFixed(2)} m floor-to-floor
       </text>
       {oh > 1 && (
@@ -319,7 +403,13 @@ export function SunAndSection() {
   return (
     <div className="cols-2">
       <Card title="Design sun" small>
-        <PillTabs small label="Design day" items={DESIGN_DAYS.map((d, i) => [i, d[0]] as const)} value={S.mon} onChange={(i) => change({ mon: i })} />
+        <PillTabs
+          small
+          label="Design day"
+          items={DESIGN_DAYS.map((d, i) => [i, d[0]] as const)}
+          value={S.mon}
+          onChange={(i) => change({ mon: i })}
+        />
         <div style={{ marginTop: 12 }}>
           <Slider def={HOUR} />
         </div>
@@ -330,7 +420,9 @@ export function SunAndSection() {
           </button>
         </div>
         <p className="note">
-          {SUN && SUN.al > 0 ? `Sun altitude ${(SUN.al / R).toFixed(0)}°, azimuth ${(SUN.az / R).toFixed(0)}° (design day).` : 'The sun is below the horizon at this hour.'}
+          {SUN && SUN.al > 0
+            ? `Sun altitude ${(SUN.al / R).toFixed(0)}°, azimuth ${(SUN.az / R).toFixed(0)}° (design day).`
+            : 'The sun is below the horizon at this hour.'}
         </p>
         <h3 className="subhead">Sun path per hour</h3>
         <div

@@ -163,7 +163,14 @@ interface Comp {
 }
 
 /** Connected-component statistics of an opening mask. Legacy `analyzeMask`. */
-export function analyzeMask(mask: Uint8Array, W: number, H: number, Sw: number, Sh: number, keepBig?: boolean): MaskDesc {
+export function analyzeMask(
+  mask: Uint8Array,
+  W: number,
+  H: number,
+  Sw: number,
+  Sh: number,
+  keepBig?: boolean,
+): MaskDesc {
   const lab = new Int32Array(W * H).fill(-1),
     comps: Comp[] = [];
   let tot = 0;
@@ -334,7 +341,11 @@ export function analyzeMask(mask: Uint8Array, W: number, H: number, Sw: number, 
 }
 
 /** Rasterised descriptor of each motif at a given pixel pitch. Legacy `motifTemplates`. */
-export function motifTemplates(S: DesignParams, wp: number, hp: number): Record<string, { fill: number; conv: number; rad: number }> {
+export function motifTemplates(
+  S: DesignParams,
+  wp: number,
+  hp: number,
+): Record<string, { fill: number; conv: number; rad: number }> {
   const T: Record<string, { fill: number; conv: number; rad: number }> = {};
   wp = clamp(Math.round(wp), 3, 60);
   hp = clamp(Math.round(hp), 3, 60);
@@ -399,11 +410,26 @@ export function rankMotifs(S: DesignParams, d: MaskDesc): { m: MotifKey; dist: n
   let r = (Object.keys(T) as MotifKey[])
     .map((m) => ({
       m,
-      dist: Math.pow(d.medFill - T[m].fill, 2) + 1.5 * Math.pow(d.medConv - T[m].conv, 2) + 8 * Math.pow(d.medRad - T[m].rad, 2),
+      dist:
+        Math.pow(d.medFill - T[m].fill, 2) +
+        1.5 * Math.pow(d.medConv - T[m].conv, 2) +
+        8 * Math.pow(d.medRad - T[m].rad, 2),
     }))
     .sort((a, b) => a.dist - b.dist);
   {
-    const pr = ['square', 'circle', 'hex', 'diamond', 'leaf', 'voronoi', 'cross', 'folded', 'vslot', 'hslot', 'kinetic'],
+    const pr = [
+        'square',
+        'circle',
+        'hex',
+        'diamond',
+        'leaf',
+        'voronoi',
+        'cross',
+        'folded',
+        'vslot',
+        'hslot',
+        'kinetic',
+      ],
       rk = (m: string) => {
         const i = pr.indexOf(m);
         return i < 0 ? 99 : i;
@@ -411,7 +437,8 @@ export function rankMotifs(S: DesignParams, d: MaskDesc): { m: MotifKey; dist: n
     if (r.length > 1 && r[1].dist - r[0].dist < 0.03 && rk(r[1].m) < rk(r[0].m)) r = [r[1], r[0], ...r.slice(2)];
   }
   if (d.n >= 12 && d.sdFill > 0.12 && d.sdConv > 0.08) r = [{ m: 'mixed', dist: 0 }, ...r];
-  if (slot) r = [{ m: d.medAspect > 1 ? 'hslot' : 'vslot', dist: 0 }, ...r.filter((x) => x.m !== 'hslot' && x.m !== 'vslot')];
+  if (slot)
+    r = [{ m: d.medAspect > 1 ? 'hslot' : 'vslot', dist: 0 }, ...r.filter((x) => x.m !== 'hslot' && x.m !== 'vslot')];
   return r;
 }
 
@@ -423,7 +450,8 @@ function panelColor(S: DesignParams, I: ImageState): ColorCluster[] {
     if (!open) px.push([I.rgb[i * 4], I.rgb[i * 4 + 1], I.rgb[i * 4 + 2]]);
   }
   if (px.length < 5)
-    for (let i = 0; i < I.w * I.h; i += Math.max(1, Math.floor((I.w * I.h) / 3000))) px.push([I.rgb[i * 4], I.rgb[i * 4 + 1], I.rgb[i * 4 + 2]]);
+    for (let i = 0; i < I.w * I.h; i += Math.max(1, Math.floor((I.w * I.h) / 3000)))
+      px.push([I.rgb[i * 4], I.rgb[i * 4 + 1], I.rgb[i * 4 + 2]]);
   return kmeansRGB(px, 2);
 }
 
@@ -451,7 +479,9 @@ export function analyzeImage(S: DesignParams): void {
   I.panelLab = rgb2lab(pc[0].c[0], pc[0].c[1], pc[0].c[2]);
   const rankFor = (c: number[]) => {
     const L = rgb2lab(c[0], c[1], c[2]);
-    return MATERIAL_KEYS.map((m) => ({ m, dE: dE(L, rgb2lab(...hex2rgb(MATERIALS[m][4]))) })).sort((a, b) => a.dE - b.dE);
+    return MATERIAL_KEYS.map((m) => ({ m, dE: dE(L, rgb2lab(...hex2rgb(MATERIALS[m][4]))) })).sort(
+      (a, b) => a.dE - b.dE,
+    );
   };
   I.matRank = rankFor(pc[0].c);
   I.matRank2 = pc.length > 1 && pc[1].f > 0.15 ? rankFor(pc[1].c) : null;
@@ -482,7 +512,8 @@ export function facadeMask(S: DesignParams, Bt: Build, Wa: number, Ha: number): 
       j0 = Math.max(0, Math.floor((b / S.h) * Ha)),
       j1 = Math.min(Ha - 1, Math.ceil((d / S.h) * Ha));
     for (let j = j0; j <= j1; j++)
-      for (let i = i0; i <= i1; i++) if (inPoly(((i + 0.5) / Wa) * S.w, ((j + 0.5) / Ha) * S.h, q)) m[j * Wa + i] = Bt.kin ? 0 : 1;
+      for (let i = i0; i <= i1; i++)
+        if (inPoly(((i + 0.5) / Wa) * S.w, ((j + 0.5) / Ha) * S.h, q)) m[j * Wa + i] = Bt.kin ? 0 : 1;
   });
   return m;
 }
@@ -575,7 +606,14 @@ export function ridgeRefine(
   for (let t = 0; t < nStep; t++) {
     const p = { ...best.p };
     keys.forEach(([k, lo, hi], i) => {
-      p[k] = fix(k, clamp(p[k] + (hi - lo) * 0.12 * (rng() * 0.6 + 0.4) * (grad[i] >= 0 ? 1 : -1) * (rng() < 0.85 ? 1 : -1), lo, hi));
+      p[k] = fix(
+        k,
+        clamp(
+          p[k] + (hi - lo) * 0.12 * (rng() * 0.6 + 0.4) * (grad[i] >= 0 ? 1 : -1) * (rng() < 0.85 ? 1 : -1),
+          lo,
+          hi,
+        ),
+      );
     });
     const s = ev(p);
     if (s > best.s) best = { p, s };
@@ -650,5 +688,7 @@ export function matchImage(ctx: Ctx, useBo: boolean): string | null {
   return `Matched to the image. Material: ${MATERIALS[mat][0]} (colour distance ΔE ${I.matRank![0].dE.toFixed(0)}; runner-up ${MATERIALS[I.matRank![1].m][0]}). Motif: ${MOTIFS[bp.motif][0]} (median opening fill ${(d.medFill * 100).toFixed(0)}%, convexity ${(d.medConv * 100).toFixed(0)}%, ${d.n} openings found). Derived variation: open ${bp.open}%, size variation ${bp.sz}%, aspect ${bp.asp}%, grid rhythm ${bp.gv}%, clustering ${bp.cl}%, rotation ±${bp.rot}°, module ${bp.mod} m. Opening-pattern similarity ${(sim0 * 100).toFixed(0)}% → ${(best.s * 100).toFixed(0)}% after ridge-guided refinement.${m2} Closest motif candidates: ${mr
     .slice(0, 3)
     .map((x) => MOTIFS[x.m][0])
-    .join(', ')} (circle, hexagon, leaf and Voronoi look alike at low resolution).${d.continuous ? ' The openings in this image merge into one large region, so shape matching is weak; check the layers and Invert.' : ''} Limits: a single 2D photo gives no depth, fold or thickness, and perspective or shadows can shift the clusters.`;
+    .join(
+      ', ',
+    )} (circle, hexagon, leaf and Voronoi look alike at low resolution).${d.continuous ? ' The openings in this image merge into one large region, so shape matching is weak; check the layers and Invert.' : ''} Limits: a single 2D photo gives no depth, fold or thickness, and perspective or shadows can shift the clusters.`;
 }

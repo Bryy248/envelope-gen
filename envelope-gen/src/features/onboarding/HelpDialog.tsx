@@ -22,7 +22,8 @@ export function HelpDialog() {
   return (
     <Dialog open={open} onClose={close} title="How do I…?">
       <p className="note" style={{ marginTop: 0 }}>
-        Each link opens the right section. Simple mode hides expert panels; switch to Advanced in the header to see them.
+        Each link opens the right section. Simple mode hides expert panels; switch to Advanced in the header to see
+        them.
       </p>
       <ul style={{ listStyle: 'none', padding: 0, margin: 0, display: 'grid', gap: 4 }}>
         {HELP.map(([t, sec, id]) => (

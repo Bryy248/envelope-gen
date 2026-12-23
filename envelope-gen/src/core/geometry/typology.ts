@@ -55,7 +55,9 @@ export function lattice(S: DesignParams, grid: string, p: number): LatticeCell[]
         if (!keep(cx, cy)) continue;
         out.push({
           c: [cx, cy],
-          v: [0, 1, 2, 3, 4, 5].map((k) => [cx + Rr * Math.cos((30 + 60 * k) * R), cy + Rr * Math.sin((30 + 60 * k) * R)] as Pt),
+          v: [0, 1, 2, 3, 4, 5].map(
+            (k) => [cx + Rr * Math.cos((30 + 60 * k) * R), cy + Rr * Math.sin((30 + 60 * k) * R)] as Pt,
+          ),
           r: Rr,
         });
       }
@@ -236,8 +238,12 @@ export function fxPolys(ctx: Ctx, T: NewTypology = ctx.S.ftype as NewTypology): 
       for (let b = 0; b < nb; b++) {
         if (!ok((b + 0.5) * w, (f + 0.5) * fh)) continue;
         rect(b * w, f * fh, w, fh, 'skin');
-        rect(b * w + w * 0.1, f * fh + 0.02, w * 0.8, 0.12 * Math.max(0.15, S.dsfBot / 100), 'dmp', { a: S.dsfBot / 100 });
-        rect(b * w + w * 0.1, (f + 1) * fh - 0.14, w * 0.8, 0.12 * Math.max(0.15, S.dsfTop / 100), 'dmp', { a: S.dsfTop / 100 });
+        rect(b * w + w * 0.1, f * fh + 0.02, w * 0.8, 0.12 * Math.max(0.15, S.dsfBot / 100), 'dmp', {
+          a: S.dsfBot / 100,
+        });
+        rect(b * w + w * 0.1, (f + 1) * fh - 0.14, w * 0.8, 0.12 * Math.max(0.15, S.dsfTop / 100), 'dmp', {
+          a: S.dsfTop / 100,
+        });
       }
   } else if (T === 'bipv') {
     const sel = pvSel(S, B!);
@@ -294,7 +300,8 @@ export function fxPolys(ctx: Ctx, T: NewTypology = ctx.S.ftype as NewTypology): 
       w = W / nx,
       h = H / ny;
     for (let j = 0; j < ny; j++)
-      for (let i = 0; i < nx; i++) if (ok((i + 0.5) * w, (j + 0.5) * h)) rect(i * w, j * h, w, h, 'cush', { c: [(i + 0.5) * w, (j + 0.5) * h] });
+      for (let i = 0; i < nx; i++)
+        if (ok((i + 0.5) * w, (j + 0.5) * h)) rect(i * w, j * h, w, h, 'cush', { c: [(i + 0.5) * w, (j + 0.5) * h] });
   }
   return applyOverrides(S, B, out);
 }

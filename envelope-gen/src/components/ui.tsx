@@ -1,10 +1,10 @@
 import { ChevronDown, X } from 'lucide-react';
-import { useEffect, useId, useRef, type ReactNode } from 'react';
+import { Component, useEffect, useId, useLayoutEffect, useRef, type ReactNode } from 'react';
 import type { DesignParams } from '../core/types';
 import { beginEdit, commitEdit } from '../state/actions';
 import { useDesign, useUi } from '../state/stores';
 
-type NumKey = { [K in keyof DesignParams]: DesignParams[K] extends number ? K : never }[keyof DesignParams];
+type NumKey = { [K in keyof DesignParams]-?: DesignParams[K] extends number ? K : never }[keyof DesignParams];
 
 export interface SliderDef {
   k: NumKey;
@@ -108,7 +108,17 @@ export function Select<T extends string | number>({
   );
 }
 
-export function Check({ label, checked, onChange, title }: { label: ReactNode; checked: boolean; onChange: (v: boolean) => void; title?: string }) {
+export function Check({
+  label,
+  checked,
+  onChange,
+  title,
+}: {
+  label: ReactNode;
+  checked: boolean;
+  onChange: (v: boolean) => void;
+  title?: string;
+}) {
   return (
     <label className="check" title={title}>
       <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} />
@@ -139,7 +149,14 @@ export function PillTabs<T extends string | number>({
   return (
     <div className={'tabs' + (small ? ' small' : '')} role="group" aria-label={label}>
       {items.map(([v, l]) => (
-        <button key={String(v)} type="button" className="tab" aria-pressed={v === value} disabled={disabled?.(v)} onClick={() => onChange(v)}>
+        <button
+          key={String(v)}
+          type="button"
+          className="tab"
+          aria-pressed={v === value}
+          disabled={disabled?.(v)}
+          onClick={() => onChange(v)}
+        >
           {l}
         </button>
       ))}
@@ -148,11 +165,27 @@ export function PillTabs<T extends string | number>({
 }
 
 /** Section navigation (page-level), marked with aria-current rather than the tabs pattern. */
-export function NavPills<T extends string>({ items, value, onChange, label }: { items: readonly (readonly [T, string])[]; value: T; onChange: (v: T) => void; label: string }) {
+export function NavPills<T extends string>({
+  items,
+  value,
+  onChange,
+  label,
+}: {
+  items: readonly (readonly [T, string])[];
+  value: T;
+  onChange: (v: T) => void;
+  label: string;
+}) {
   return (
     <nav className="tabs" aria-label={label}>
       {items.map(([v, l]) => (
-        <button key={v} type="button" className="tab" aria-current={v === value ? 'page' : undefined} onClick={() => onChange(v)}>
+        <button
+          key={v}
+          type="button"
+          className="tab"
+          aria-current={v === value ? 'page' : undefined}
+          onClick={() => onChange(v)}
+        >
           {l}
         </button>
       ))}
@@ -186,7 +219,19 @@ export function Group({
   );
 }
 
-export function Card({ title, action, children, className, small }: { title?: ReactNode; action?: ReactNode; children: ReactNode; className?: string; small?: boolean }) {
+export function Card({
+  title,
+  action,
+  children,
+  className,
+  small,
+}: {
+  title?: ReactNode;
+  action?: ReactNode;
+  children: ReactNode;
+  className?: string;
+  small?: boolean;
+}) {
   return (
     <section className={'card ' + (className || '')}>
       {(title || action) && (
@@ -207,7 +252,17 @@ export function Status({ level, text }: { level: Level; text?: string }) {
 }
 
 /** Change chip: green = better than baseline, red = worse. Always signed. */
-export function DeltaChip({ value, better, unit = '%', digits = 0 }: { value: number; better: boolean; unit?: string; digits?: number }) {
+export function DeltaChip({
+  value,
+  better,
+  unit = '%',
+  digits = 0,
+}: {
+  value: number;
+  better: boolean;
+  unit?: string;
+  digits?: number;
+}) {
   const sign = value > 0 ? '+' : value < 0 ? '−' : '±';
   return (
     <span className={'chip ' + (better ? 'good' : 'bad')}>
@@ -226,6 +281,7 @@ export function KpiCard({
   chip,
   onClick,
   title,
+  trend,
 }: {
   label: string;
   value: string;
@@ -234,6 +290,8 @@ export function KpiCard({
   chip?: ReactNode;
   onClick?: () => void;
   title?: string;
+  /** shown between the value and the caption */
+  trend?: ReactNode;
 }) {
   const body = (
     <>
@@ -245,6 +303,7 @@ export function KpiCard({
         {value}
         {unit && <small>{unit}</small>}
       </div>
+      {trend}
       {caption && <div className="kpi-cap">{caption}</div>}
     </>
   );
@@ -255,7 +314,17 @@ export function KpiCard({
   );
 }
 
-export function Dialog({ open, onClose, title, children }: { open: boolean; onClose: () => void; title: string; children: ReactNode }) {
+export function Dialog({
+  open,
+  onClose,
+  title,
+  children,
+}: {
+  open: boolean;
+  onClose: () => void;
+  title: string;
+  children: ReactNode;
+}) {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   useEffect(() => {
@@ -308,5 +377,117 @@ export function Note({ k, children }: { k?: string; children?: ReactNode }) {
     <p className="note" aria-live="polite">
       {txt || children}
     </p>
+  );
+}
+
+/** Keeps a crashing panel (e.g. WebGL failure) from blanking the whole app. */
+export class ErrorBoundary extends Component<{ fallback: ReactNode; children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  componentDidCatch(e: unknown) {
+    console.warn('Panel failed and was replaced by its fallback:', e);
+  }
+  render() {
+    return this.state.failed ? this.props.fallback : this.props.children;
+  }
+}
+
+let focusgroupReady = false;
+/** Native `focusgroup` (Chrome/Edge 150+) gives the tablist its arrow keys; elsewhere load the polyfill once. */
+function ensureFocusgroup(): void {
+  if (focusgroupReady || typeof HTMLElement === 'undefined') return;
+  focusgroupReady = true;
+  if (!Object.hasOwn(HTMLElement.prototype, 'focusGroup'))
+    // observe: tablists mount later than this first call
+    void import('@microsoft/focusgroup-polyfill/shadowless')
+      .then((m) => m.polyfillBodyAndObserve())
+      .catch(() => undefined);
+}
+
+/**
+ * ARIA tabs for sub-views of a page (not for page navigation). Selection follows focus; inactive panels use
+ * hidden="until-found" so find-in-page can still reach them, and `beforematch` selects the matching tab.
+ */
+export function Tabs<T extends string>({
+  label,
+  idBase,
+  items,
+  value,
+  onChange,
+  panels,
+}: {
+  label: string;
+  idBase: string;
+  items: readonly (readonly [T, string])[];
+  value: T;
+  onChange: (v: T) => void;
+  panels: Record<T, ReactNode>;
+}) {
+  const refs = useRef(new Map<T, HTMLDivElement>());
+  const tabRefs = useRef(new Map<T, HTMLButtonElement>());
+  useEffect(ensureFocusgroup, []);
+  // React treats `hidden` as a boolean, so set "until-found" on the element itself
+  useLayoutEffect(() => {
+    refs.current.forEach((el, k) => {
+      if (k === value) el.removeAttribute('hidden');
+      else el.setAttribute('hidden', 'until-found');
+    });
+    tabRefs.current
+      .get(value)
+      ?.scrollIntoView({ block: 'nearest', inline: 'nearest', container: 'nearest' } as ScrollIntoViewOptions);
+  }, [value]);
+  useEffect(() => {
+    const off: (() => void)[] = [];
+    refs.current.forEach((el, k) => {
+      const f = () => onChange(k);
+      el.addEventListener('beforematch', f);
+      off.push(() => el.removeEventListener('beforematch', f));
+    });
+    return () => off.forEach((f) => f());
+  }, [onChange]);
+  return (
+    <div className="subtabs">
+      <div
+        className="subtab-list"
+        role="tablist"
+        aria-label={label}
+        {...({ focusgroup: 'tablist nomemory' } as object)}
+      >
+        {items.map(([k, l]) => (
+          <button
+            key={k}
+            ref={(el) => {
+              if (el) tabRefs.current.set(k, el);
+              else tabRefs.current.delete(k);
+            }}
+            type="button"
+            role="tab"
+            id={`${idBase}-${k}`}
+            aria-selected={k === value}
+            {...(k === value ? { focusgroupstart: '' } : {})}
+            onClick={() => onChange(k)}
+            onFocus={() => k !== value && onChange(k)}
+          >
+            {l}
+          </button>
+        ))}
+      </div>
+      {items.map(([k]) => (
+        <div
+          key={k}
+          ref={(el) => {
+            if (el) refs.current.set(k, el);
+            else refs.current.delete(k);
+          }}
+          role="tabpanel"
+          aria-labelledby={`${idBase}-${k}`}
+          className="subtab-panel"
+        >
+          {panels[k]}
+        </div>
+      ))}
+    </div>
   );
 }

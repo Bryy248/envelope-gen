@@ -1,7 +1,7 @@
 // Main-thread engine and the actions the UI calls. The engine context mirrors the legacy globals for rendering
 // (heat/wind/runoff indices and layers read ctx.M / ctx.B / ctx.SUN).
 import { createCtx } from '../core/context';
-import { computeDesign, rankCities } from '../core/evaluate';
+import { computeDesign } from '../core/evaluate';
 import { matSimOf } from '../core/image/match';
 import { normp } from '../core/ml/bo';
 import { ctxSig } from '../core/ml/doe';
@@ -47,7 +47,6 @@ function publish(): void {
       prev: same || !r.M ? r.prev : { ottv: r.M.ottv, sDA: r.M.sDA, ASE: r.M.ASE, load: r.M.load, embC: r.M.embC },
     };
   });
-  scheduleRank();
 }
 
 /** Recompute now (instant model on the main thread; hourly model in the worker). */
@@ -59,7 +58,8 @@ export function recomputeNow(): void {
     const token = ++hourlyToken;
     useResult.setState({ computing: true });
     runInWorker({ kind: 'compute' }, jobInput(), (f) => {
-      if (token === hourlyToken && useResult.getState().computing) useUi.getState().set({ job: { label: 'Hourly simulation', progress: f } });
+      if (token === hourlyToken && useResult.getState().computing)
+        useUi.getState().set({ job: { label: 'Hourly simulation', progress: f } });
     })
       .then((out) => {
         if (token !== hourlyToken || !out.result) return;
@@ -89,15 +89,6 @@ export function recomputeNow(): void {
 export function scheduleRecompute(delay: number): void {
   if (timer) clearTimeout(timer);
   timer = setTimeout(recomputeNow, delay);
-}
-
-let rankTimer: ReturnType<typeof setTimeout> | null = null;
-function scheduleRank(): void {
-  if (rankTimer) clearTimeout(rankTimer);
-  rankTimer = setTimeout(() => {
-    if (!engine.B || !engine.M) return;
-    useResult.setState({ ranks: rankCities(engine) });
-  }, 250);
 }
 
 /** Surrogate fast preview while a slider moves (legacy `fastPreview`). Returns true when it handled the change. */
@@ -139,7 +130,12 @@ export function jobInput() {
 function applyJobOutput(out: JobOutput): void {
   if (!out.S) return;
   const cur = useDesign.getState().params;
-  const next: DesignParams = { ...out.S, epw: cur.epw, img: out.img !== undefined ? out.img : cur.img, imgPend: cur.imgPend };
+  const next: DesignParams = {
+    ...out.S,
+    epw: cur.epw,
+    img: out.img !== undefined ? out.img : cur.img,
+    imgPend: cur.imgPend,
+  };
   if (out.result) {
     engine.S = { ...next, ov: { ...next.ov } };
     engine.B = out.result.B;
@@ -152,15 +148,22 @@ function applyJobOutput(out: JobOutput): void {
 }
 
 /** Run a worker job with progress + cancel UI. Resolves to the output, or null when cancelled/failed. */
-export async function runJob(label: string, job: Job, opts: { apply?: boolean } = {}): Promise<JobOutput | null> {
+export async function runJob(
+  label: string,
+  job: Job,
+  opts: { apply?: boolean; seed?: number | null; onData?: (d: unknown) => void } = {},
+): Promise<JobOutput | null> {
   const ui = useUi.getState();
   if (ui.job) return null;
   // Progress arrives on Comlink's proxy channel, which is not ordered with the result: ignore stale updates.
   const token = ++jobToken;
   ui.set({ job: { label, progress: 0 } });
   try {
-    const out = await runInWorker(job, jobInput(), (progress, message) => {
-      if (token === jobToken && useUi.getState().job) useUi.getState().set({ job: { label, progress, message } });
+    const input = opts.seed !== undefined ? { ...jobInput(), seed: opts.seed } : jobInput();
+    const out = await runInWorker(job, input, (progress, message, data) => {
+      if (token !== jobToken || !useUi.getState().job) return;
+      useUi.getState().set({ job: { label, progress, message } });
+      if (data !== undefined) opts.onData?.(data);
     });
     if (opts.apply !== false) applyJobOutput(out);
     return out;

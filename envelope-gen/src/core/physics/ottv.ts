@@ -1,4 +1,5 @@
 // Instant OTTV model: the base of every result. Legacy `massingFactors`, `matShare`, base `calc`.
+import { accBlock } from '../components';
 import { clamp, R } from '../../lib/math';
 import type { Ctx } from '../context';
 import { MATERIALS, MOTIFS } from '../data/tables';
@@ -24,7 +25,10 @@ export const ASSUMPTIONS = {
 /** Wind-load and self-shading discounts from parametric massing. Legacy `massingFactors`. */
 export function massingFactors(S: DesignParams): { windMit: number; selfShade: number } {
   const windMit = clamp(
-      (Math.abs(S.taper) / 50) * 0.12 + (S.setback / 50) * 0.18 + (S.chamfer / 50) * 0.2 + (Math.abs(S.twist) / 45) * 0.08,
+      (Math.abs(S.taper) / 50) * 0.12 +
+        (S.setback / 50) * 0.18 +
+        (S.chamfer / 50) * 0.2 +
+        (Math.abs(S.twist) / 45) * 0.08,
       0,
       0.45,
     ),
@@ -69,10 +73,12 @@ export function calcBase(ctx: Ctx, Bq: Build, sf0: number, lat: number, blkG: Bl
     KA = Bq.kin ? kinAnnual(ctx, Bq, blkG, lat) : null,
     b0 = Bq.kin ? clamp(KA!.block, 0, 0.95) : clamp((1 - Bq.oavg) * mk[1] * dn * af, 0, 0.95),
     az0 = S.az * R,
-    bf = S.fin > 0 ? clamp((((0.9 * S.finD) / 100 / S.fin) * (0.5 + 0.5 * Math.abs(Math.sin(az0)))), 0, 0.6) : 0,
+    bf = S.fin > 0 ? clamp(((0.9 * S.finD) / 100 / S.fin) * (0.5 + 0.5 * Math.abs(Math.sin(az0))), 0, 0.6) : 0,
     bo = S.oh > 0 ? clamp((S.oh / 160) * (0.5 + 0.5 * Math.abs(Math.cos(az0))), 0, 0.6) : 0,
     bp = clamp((S.pl / 100) * 0.3, 0, 0.25),
-    block = Math.min(0.97, 1 - (1 - b0) * (1 - bf) * (1 - bo) * (1 - bp));
+    // v2 accessories: × (1 − 0) leaves legacy designs bit-identical
+    acc = accBlock(S),
+    block = Math.min(0.97, 1 - (1 - b0) * (1 - bf) * (1 - bo) * (1 - bp) * (1 - acc));
   const Fin = 0.2 * (0.5 + 0.5 * e) * (1 + 0.08 * Math.log10(k + 1)),
     tr = 1 - block + block * (1 - al) * Fin + block * al * 0.05;
   const ott = (sc: number, bl: number) => 0.7 * 2.2 * (1 - wwr) * 15 * (1 - 0.4 * bl) + 5.8 * wwr * 5 + sc * wwr * sf,
@@ -93,7 +99,7 @@ export function calcBase(ctx: Ctx, Bq: Build, sf0: number, lat: number, blkG: Bl
   const dft = 30000 / (S.epw ? S.epw.E50 : 20000),
     sda = (bl: number) => {
       let n = 0;
-      for (let q = 0; q < 40; q++) if (Dpf(bl) * Math.exp((-(q + 0.5) / 40) * S.fd / Lc) >= dft) n++;
+      for (let q = 0; q < 40; q++) if (Dpf(bl) * Math.exp(((-(q + 0.5) / 40) * S.fd) / Lc) >= dft) n++;
       return (n / 40) * 100;
     },
     sDA = sda(block),
@@ -132,7 +138,7 @@ export function calcBase(ctx: Ctx, Bq: Build, sf0: number, lat: number, blkG: Bl
         : A * (1 - Bq.oavg) * S.thick * 11 * mk[2] * cf,
       fab: Bq.kin ? 0 : ((A * S.depth) / 100) * 45 * mk[2],
       act: nB * S.kactc,
-      fin: S.fin > 0 ? ((((S.w / S.fin) * S.h * S.finD) / 100) * 55) : 0,
+      fin: S.fin > 0 ? (((S.w / S.fin) * S.h * S.finD) / 100) * 55 : 0,
       oh: S.oh > 0 ? ((S.w * nf * S.oh) / 100) * 70 : 0,
       pl: S.pl > 0 ? ((S.w * nf * S.pl) / 100) * 120 : 0,
     };
@@ -200,5 +206,6 @@ export function calcBase(ctx: Ctx, Bq: Build, sf0: number, lat: number, blkG: Bl
     massWindMit: MF.windMit,
     massSelfShade: MF.selfShade,
     kin: Bq.kin ? { theta: KA!.theta, T: KA!.T } : null,
+    ...(acc > 0 ? { accBlock: acc } : {}),
   };
 }

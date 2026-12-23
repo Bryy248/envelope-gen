@@ -14,7 +14,16 @@ interface Rec extends Scenario {
   Sin: unknown;
   Sout: unknown;
   M: Record<string, unknown>;
-  build: { oavg: number; r: number; c: number; kin: boolean; nCells: number; nSh: number; cells: unknown[]; sh: unknown[] };
+  build: {
+    oavg: number;
+    r: number;
+    c: number;
+    kin: boolean;
+    nCells: number;
+    nSh: number;
+    cells: unknown[];
+    sh: unknown[];
+  };
   sun: { al: number; az: number };
   rank: { i: number; r: number; k: number }[] | null;
   hashes: Record<string, string>;
@@ -28,7 +37,15 @@ interface Rec extends Scenario {
 const objDiff = (a: string, b: string): string[] => {
   const parse = (t: string) => {
     const L = t.split('\n');
-    const v = new Set(L.filter((l) => l.startsWith('v ')).map((l) => l.split(' ').slice(1).map((x) => (+x).toFixed(3)).join(' ')));
+    const v = new Set(
+      L.filter((l) => l.startsWith('v ')).map((l) =>
+        l
+          .split(' ')
+          .slice(1)
+          .map((x) => (+x).toFixed(3))
+          .join(' '),
+      ),
+    );
     return { n: L.length, v, f: L.filter((l) => /^[fl] /.test(l)).length };
   };
   const A = parse(a),
@@ -40,8 +57,10 @@ const objDiff = (a: string, b: string): string[] => {
 };
 const sha = (t: string) => createHash('sha256').update(t).digest('hex');
 const firstDiff = (a: string, b: string) => {
-  const A = a.split('\n'), B = b.split('\n');
-  for (let i = 0; i < Math.max(A.length, B.length); i++) if (A[i] !== B[i]) return `line ${i + 1}: ${JSON.stringify(A[i])} vs ${JSON.stringify(B[i])}`;
+  const A = a.split('\n'),
+    B = b.split('\n');
+  for (let i = 0; i < Math.max(A.length, B.length); i++)
+    if (A[i] !== B[i]) return `line ${i + 1}: ${JSON.stringify(A[i])} vs ${JSON.stringify(B[i])}`;
   return 'equal';
 };
 
@@ -77,7 +96,18 @@ describe('golden · physics', () => {
             kin: !!B.kin,
             nCells: B.cells.length,
             nSh: B.sh.length,
-            cells: B.cells.map((c) => [c.i, c.j, c.x, c.y, c.cw, c.ch, c.o, c.out ? 1 : 0, c.theta ?? null, c.kw ?? null]),
+            cells: B.cells.map((c) => [
+              c.i,
+              c.j,
+              c.x,
+              c.y,
+              c.cw,
+              c.ch,
+              c.o,
+              c.out ? 1 : 0,
+              c.theta ?? null,
+              c.kw ?? null,
+            ]),
             sh: B.sh,
           },
           rec.build,
@@ -96,7 +126,8 @@ describe('golden · physics', () => {
       };
       // Rounded formats must be byte-identical even across JS engines.
       for (const k of ['dxf', 'svg', 'pdf', 'csv', 'panels'])
-        if (sha(ex[k]) !== rec.hashes[k]) d.push(`export ${k} differs` + (rec.exports ? ` (${firstDiff(ex[k], rec.exports[k])})` : ''));
+        if (sha(ex[k]) !== rec.hashes[k])
+          d.push(`export ${k} differs` + (rec.exports ? ` (${firstDiff(ex[k], rec.exports[k])})` : ''));
       // JSON/OBJ print full-precision floats; Node and Chrome differ in the last ulp of sin/cos/pow, so compare
       // structurally here. tests/e2e/golden-browser.spec.ts checks these byte for byte in Chrome.
       if (rec.exports) {

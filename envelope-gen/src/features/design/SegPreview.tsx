@@ -64,8 +64,22 @@ export function SegPreview() {
       g.fillStyle = T.card;
       g.fillRect(0, 0, cv.width, cv.height);
       const cl = (i: number) => Math.round(K[i] * (k - 1));
-      place(cols, tw, th, 0, `1 · Original (stretched to ${S.w}×${S.h} m)`, tileCanvas(W, Hh, (i) => [P.rgb[i * 4], P.rgb[i * 4 + 1], P.rgb[i * 4 + 2]]));
-      place(cols, tw, th, 1, `2 · Segmented, k=${k}`, tileCanvas(W, Hh, (i) => pal[cl(i)]));
+      place(
+        cols,
+        tw,
+        th,
+        0,
+        `1 · Original (stretched to ${S.w}×${S.h} m)`,
+        tileCanvas(W, Hh, (i) => [P.rgb[i * 4], P.rgb[i * 4 + 1], P.rgb[i * 4 + 2]]),
+      );
+      place(
+        cols,
+        tw,
+        th,
+        1,
+        `2 · Segmented, k=${k}`,
+        tileCanvas(W, Hh, (i) => pal[cl(i)]),
+      );
       place(
         cols,
         tw,
@@ -84,7 +98,14 @@ export function SegPreview() {
           r = S.imginv ? 1 - rk : rk,
           mult = 0.2 + 1.6 * r;
         mapping.push(`cluster ${c + 1}: ×${mult.toFixed(2)}`);
-        place(cols, tw, th, 4 + c, `Layer ${c + 1} · ×${mult.toFixed(2)}`, tileCanvas(W, Hh, (i) => (cl(i) === c ? pal[c] : [235, 235, 235])));
+        place(
+          cols,
+          tw,
+          th,
+          4 + c,
+          `Layer ${c + 1} · ×${mult.toFixed(2)}`,
+          tileCanvas(W, Hh, (i) => (cl(i) === c ? pal[c] : [235, 235, 235])),
+        );
       }
       setCaption(
         `Preview: ${k} layers, image stretched to the facade (${S.w}×${S.h} m). Multipliers scale the base open ratio (${S.open}%) per layer: ${mapping.join(' · ')}. If a layer looks wrong, change the cluster count or Invert before generating.`,
@@ -101,9 +122,30 @@ export function SegPreview() {
       g.fillStyle = T.card;
       g.fillRect(0, 0, cv.width, cv.height);
       const mask = I.mask!;
-      place(3, tw, th, 0, 'Image: opening mask', tileCanvas(Wa, Ha, (i) => (mask[i] ? [40, 60, 90] : [235, 235, 235])));
-      place(3, tw, th, 1, 'Model: openings now', tileCanvas(Wa, Ha, (i) => (mf[i] ? [40, 60, 90] : [235, 235, 235])));
-      place(3, tw, th, 2, 'Difference (red = mismatch)', tileCanvas(Wa, Ha, (i) => (mask[i] === mf[i] ? (mf[i] ? [40, 60, 90] : [245, 245, 245]) : [220, 70, 50])));
+      place(
+        3,
+        tw,
+        th,
+        0,
+        'Image: opening mask',
+        tileCanvas(Wa, Ha, (i) => (mask[i] ? [40, 60, 90] : [235, 235, 235])),
+      );
+      place(
+        3,
+        tw,
+        th,
+        1,
+        'Model: openings now',
+        tileCanvas(Wa, Ha, (i) => (mf[i] ? [40, 60, 90] : [235, 235, 235])),
+      );
+      place(
+        3,
+        tw,
+        th,
+        2,
+        'Difference (red = mismatch)',
+        tileCanvas(Wa, Ha, (i) => (mask[i] === mf[i] ? (mf[i] ? [40, 60, 90] : [245, 245, 245]) : [220, 70, 50])),
+      );
       setCaption('');
     } else {
       cv.width = 0;
@@ -114,7 +156,12 @@ export function SegPreview() {
   if (!S.imgPend && !S.img) return null;
   return (
     <div>
-      <canvas ref={ref} style={{ width: '100%', borderRadius: 12 }} role="img" aria-label="Image segmentation preview" />
+      <canvas
+        ref={ref}
+        style={{ width: '100%', borderRadius: 12 }}
+        role="img"
+        aria-label="Image segmentation preview"
+      />
       {caption && <p className="note">{caption}</p>}
     </div>
   );

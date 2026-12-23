@@ -17,7 +17,16 @@ import { change, record, rematchImage } from '../../state/actions';
 import { engine, runJob } from '../../state/engine';
 import { useDesign, useLibrary, useMl, useResult, useUi } from '../../state/stores';
 
-const TABS = ['Sensitivity', 'Bayesian optimisation', 'Variants (PCA)', 'Pareto (NSGA-II)', 'Climate KNN', 'Image GMM', 'Fast estimator', 'Calibration & outliers'] as const;
+const TABS = [
+  'Sensitivity',
+  'Bayesian optimisation',
+  'Variants (PCA)',
+  'Pareto (NSGA-II)',
+  'Climate KNN',
+  'Image GMM',
+  'Fast estimator',
+  'Calibration & outliers',
+] as const;
 
 export default function InsightsPage() {
   const tab = useMl((s) => s.tab);
@@ -28,9 +37,9 @@ export default function InsightsPage() {
     <div className="page">
       <h1 className="page-title">Insights · classical machine learning</h1>
       <p className="page-sub">
-        Classical ML only: regression, Gaussian processes, PCA, k-means, NSGA-II, K-nearest neighbours, Gaussian mixtures and isolation forests. Not a neural
-        network and not an LLM. Models are fitted in your browser to runs of the physics model, kept in memory only, and the physics simulation stays the
-        reference.
+        Classical ML only: regression, Gaussian processes, PCA, k-means, NSGA-II, K-nearest neighbours, Gaussian
+        mixtures and isolation forests. Not a neural network and not an LLM. Models are fitted in your browser to runs
+        of the physics model, kept in memory only, and the physics simulation stays the reference.
       </p>
       {simple && <p className="note">Simple mode shows the 3 most useful analyses. Switch to Advanced to see all 8.</p>}
       <div className="row" style={{ margin: '12px 0 16px' }}>
@@ -66,22 +75,33 @@ const metricOptions = MET.map(([k, l]) => [k, l] as const);
 function Sensitivity() {
   const sens = useMl((s) => s.sens);
   const [mk, setMk] = useState<MetricKey>('ottv');
-  const [note, setNote] = useState('Samples 60 designs with the physics model, then fits standardized regression, correlations and one-at-a-time sweeps.');
+  const [note, setNote] = useState(
+    'Samples 60 designs with the physics model, then fits standardized regression, correlations and one-at-a-time sweeps.',
+  );
   const run = async () => {
     const out = await runJob('Sensitivity analysis', { kind: 'sensitivity' }, { apply: false });
     if (out?.sensitivity) {
       useMl.getState().set({ sens: out.sensitivity, doe: out.sensitivity.doe });
-      setNote('Done. Tornado = standardized regression coefficients: the effect of +1 standard deviation of a parameter on the metric, in standard deviations. Linear fit is a summary; interactions are not captured.');
+      setNote(
+        'Done. Tornado = standardized regression coefficients: the effect of +1 standard deviation of a parameter on the metric, in standard deviations. Linear fit is a summary; interactions are not captured.',
+      );
     }
   };
   const D0 = sens?.doe.rows || [],
     keys = sens?.doe.keys || [];
-  const sr = D0.length ? mlStdReg(D0.map((r) => r.u), D0.map((r) => r.m[mk])) : null;
-  const items = sr ? keys.map((k, i) => ({ n: k[3] || k[0], b: sr.beta[i] })).sort((a, b) => Math.abs(b.b) - Math.abs(a.b)) : [];
+  const sr = D0.length
+    ? mlStdReg(
+        D0.map((r) => r.u),
+        D0.map((r) => r.m[mk]),
+      )
+    : null;
+  const items = sr
+    ? keys.map((k, i) => ({ n: k[3] || k[0], b: sr.beta[i] })).sort((a, b) => Math.abs(b.b) - Math.abs(a.b))
+    : [];
   const tor = useChart(
     Math.max(180, items.length * 24 + 50),
     (g, W, H) => {
-      if (!sr) return void (g.fillStyle = T.mut, g.fillText('Run the analysis first.', 10, 24));
+      if (!sr) return void ((g.fillStyle = T.mut), g.fillText('Run the analysis first.', 10, 24));
       const x0 = 130,
         x1 = W - 40,
         mid = (x0 + x1) / 2,
@@ -112,7 +132,7 @@ function Sensitivity() {
   const heat = useChart(
     Math.max(180, keys.length * 24 + 60),
     (g, W) => {
-      if (!D0.length) return void (g.fillStyle = T.mut, g.fillText('Run the analysis first.', 10, 24));
+      if (!D0.length) return void ((g.fillStyle = T.mut), g.fillText('Run the analysis first.', 10, 24));
       const cw = (W - 130) / cols.length;
       cols.forEach((m, j) => {
         g.fillStyle = T.mut;
@@ -126,7 +146,10 @@ function Sensitivity() {
         g.fillStyle = T.ink;
         g.fillText(k[3] || k[0], 6, 64 + i * 24);
         cols.forEach((m, j) => {
-          const r = mlCorr(D0.map((d) => d.u[i]), D0.map((d) => d.m[m[0]]));
+          const r = mlCorr(
+            D0.map((d) => d.u[i]),
+            D0.map((d) => d.m[m[0]]),
+          );
           g.fillStyle = divCol(r);
           g.beginPath();
           g.roundRect(130 + j * cw, 50 + i * 24, cw - 2, 20, 6);
@@ -159,7 +182,15 @@ function Sensitivity() {
       <div className="ml-grid" style={{ marginTop: 12 }}>
         <Card title="Tornado: standardized regression" small>
           <div ref={tor.box}>
-            <canvas ref={tor.cv} role="img" aria-label={sr ? `Strongest effect: ${items[0]?.n} (${items[0]?.b.toFixed(2)}). R² ${sr.r2.toFixed(2)}.` : 'No analysis yet'} />
+            <canvas
+              ref={tor.cv}
+              role="img"
+              aria-label={
+                sr
+                  ? `Strongest effect: ${items[0]?.n} (${items[0]?.b.toFixed(2)}). R² ${sr.r2.toFixed(2)}.`
+                  : 'No analysis yet'
+              }
+            />
           </div>
         </Card>
         <Card title="Correlation heatmap: parameter × metric" small>
@@ -176,7 +207,9 @@ function Sensitivity() {
                 lo = Math.min(...v),
                 hi = Math.max(...v),
                 cur = clamp(((S[k[0] as keyof typeof S] as number) - k[1]) / (k[2] - k[1]), 0, 1),
-                pts = v.map((y, i) => `${2 + (i / 6) * 116},${18 - (hi > lo ? (y - lo) / (hi - lo) : 0.5) * 14}`).join(' ');
+                pts = v
+                  .map((y, i) => `${2 + (i / 6) * 116},${18 - (hi > lo ? (y - lo) / (hi - lo) : 0.5) * 14}`)
+                  .join(' ');
               return (
                 <div key={k[0]} className="mrow">
                   <span>{k[3]}</span>
@@ -206,16 +239,22 @@ function Bayes() {
   const keys = bo ? bo.keys : mlParams(S);
   const [ix, setIx] = useState(0);
   const [iy, setIy] = useState(1);
-  const [note, setNote] = useState('Gaussian process with RBF kernel and Expected Improvement over the same composite score as Optimize (heat, wind, runoff, aesthetics, image match).');
+  const [note, setNote] = useState(
+    'Gaussian process with RBF kernel and Expected Improvement over the same composite score as Optimize (heat, wind, runoff, aesthetics, image match).',
+  );
   const run = async () => {
     const out = await runJob('Bayesian optimisation', { kind: 'bo', nIt: clamp(n || 15, 3, 60) }, { apply: false });
     if (out?.bo) {
       useMl.getState().set({ bo: out.bo });
       const b = out.bo;
-      setNote(`Best score ${b.y[b.bi].toFixed(3)} after ${b.y.length} physics evaluations (9 initial + ${b.nIt} guided). GP length-scale ${b.model.ls}, noise ${b.model.nz}. The GP only proposes points; every score comes from the physics model.`);
+      setNote(
+        `Best score ${b.y[b.bi].toFixed(3)} after ${b.y.length} physics evaluations (9 initial + ${b.nIt} guided). GP length-scale ${b.model.ls}, noise ${b.model.nz}. The GP only proposes points; every score comes from the physics model.`,
+      );
     }
   };
-  const empty = (g: CanvasRenderingContext2D) => ((g.fillStyle = T.mut), g.fillText('Run the optimisation first.', 10, 24));
+  const empty = (g: CanvasRenderingContext2D) => (
+    (g.fillStyle = T.mut), g.fillText('Run the optimisation first.', 10, 24)
+  );
   const slice = useChart(
     230,
     (g, W) => {
@@ -241,7 +280,9 @@ function Bayes() {
       }
       g.fillStyle = 'rgba(127,168,255,.18)';
       g.beginPath();
-      pts.forEach((p, i) => (i ? g.lineTo(Xp(p.u), Y(cl(p.mu + 2 * p.sd))) : g.moveTo(Xp(p.u), Y(cl(p.mu + 2 * p.sd)))));
+      pts.forEach((p, i) =>
+        i ? g.lineTo(Xp(p.u), Y(cl(p.mu + 2 * p.sd))) : g.moveTo(Xp(p.u), Y(cl(p.mu + 2 * p.sd))),
+      );
       for (let i = pts.length - 1; i >= 0; i--) g.lineTo(Xp(pts[i].u), Y(cl(pts[i].mu - 2 * pts[i].sd)));
       g.fill();
       g.strokeStyle = T.blue;
@@ -295,7 +336,12 @@ function Bayes() {
       for (let j = 0; j < N; j++)
         for (let i = 0; i < N; i++) {
           g.fillStyle = seqCol((grid[j * N + i] - gl) / Math.max(gh - gl, 1e-6));
-          g.fillRect(gx0 + (i * (gx1 - gx0)) / N, gy0 + (j * (gy1 - gy0)) / N, (gx1 - gx0) / N + 1, (gy1 - gy0) / N + 1);
+          g.fillRect(
+            gx0 + (i * (gx1 - gx0)) / N,
+            gy0 + (j * (gy1 - gy0)) / N,
+            (gx1 - gx0) / N + 1,
+            (gy1 - gy0) / N + 1,
+          );
         }
       bo.X.forEach((u) => {
         g.fillStyle = '#fff';
@@ -351,7 +397,15 @@ function Bayes() {
         </button>
         <label className="check">
           Iterations
-          <input className="input" style={{ width: 80 }} type="number" min={3} max={60} value={n} onChange={(e) => setN(+e.target.value)} />
+          <input
+            className="input"
+            style={{ width: 80 }}
+            type="number"
+            min={3}
+            max={60}
+            value={n}
+            onChange={(e) => setN(+e.target.value)}
+          />
         </label>
         <button
           type="button"
@@ -364,7 +418,11 @@ function Bayes() {
         >
           Apply best design
         </button>
-        <Check label="Use GP-BO inside Optimize, Fit kinetic and Match image" checked={useBo} onChange={(v) => useMl.getState().set({ useBo: v })} />
+        <Check
+          label="Use GP-BO inside Optimize, Fit kinetic and Match image"
+          checked={useBo}
+          onChange={(v) => useMl.getState().set({ useBo: v })}
+        />
       </div>
       <div className="row">
         <div style={{ width: 220 }}>
@@ -409,7 +467,13 @@ function Pca() {
     const seed = useMl.getState().seed;
     const items = pcaItems(variants, doe?.rows || [], incl, useDesign.getState().params);
     const res = pcaRun(items, k, seed != null ? mulberry32(seed) : Math.random);
-    if (!res) useUi.getState().toast('Save at least 4 variants, or run the sensitivity analysis first (its 60 samples count as virtual variants).', 'warn');
+    if (!res)
+      useUi
+        .getState()
+        .toast(
+          'Save at least 4 variants, or run the sensitivity analysis first (its 60 samples count as virtual variants).',
+          'warn',
+        );
     useMl.getState().set({ pca: res });
   };
   const sc = useChart(
@@ -445,7 +509,9 @@ function Pca() {
       if (!pca) return;
       const l1 = pca.loadings(0),
         l2 = pca.loadings(1),
-        ln = pca.cols.map((c, i) => ({ n: c.n, a: l1[i], b: l2[i] })).sort((p, q) => Math.abs(q.a) + Math.abs(q.b) - Math.abs(p.a) - Math.abs(p.b)),
+        ln = pca.cols
+          .map((c, i) => ({ n: c.n, a: l1[i], b: l2[i] }))
+          .sort((p, q) => Math.abs(q.a) + Math.abs(q.b) - Math.abs(p.a) - Math.abs(p.b)),
         mid = W / 2 + 30;
       g.strokeStyle = T.line;
       g.beginPath();
@@ -473,7 +539,15 @@ function Pca() {
         </button>
         <label className="check">
           Clusters k
-          <input className="input" style={{ width: 70 }} type="number" min={2} max={6} value={k} onChange={(e) => setK(+e.target.value)} />
+          <input
+            className="input"
+            style={{ width: 70 }}
+            type="number"
+            min={2}
+            max={6}
+            value={k}
+            onChange={(e) => setK(+e.target.value)}
+          />
         </label>
         <Check label="Include sensitivity samples as virtual variants" checked={incl} onChange={setIncl} />
       </div>
@@ -510,8 +584,14 @@ function Pca() {
               <div className="tip" style={{ left: Math.min(pos[hov][0] + 8, sc.w - 200), top: pos[hov][1] - 52 }}>
                 {pca.items[hov].name}
                 <br />
-                OTTV {(+(pca.items[hov].m.ottv as number)).toFixed(1)} · sDA {(+(pca.items[hov].m.sDA as number)).toFixed(0)}%
-                <img src={thumbUrl(pca.items[hov].P)} alt="" width={120} style={{ display: 'block', marginTop: 4, borderRadius: 4 }} />
+                OTTV {(+(pca.items[hov].m.ottv as number)).toFixed(1)} · sDA{' '}
+                {(+(pca.items[hov].m.sDA as number)).toFixed(0)}%
+                <img
+                  src={thumbUrl(pca.items[hov].P)}
+                  alt=""
+                  width={120}
+                  style={{ display: 'block', marginTop: 4, borderRadius: 4 }}
+                />
               </div>
             )}
           </div>
@@ -548,13 +628,31 @@ function Pca() {
               return !b || dd < b.dd ? { i, dd } : b;
             }, null)!.i;
             return (
-              <Card key={j} small title={<span style={{ color: CLUSTER[j % CLUSTER.length] }}>{`Cluster ${j + 1} · ${idx.length} variants`}</span>}>
+              <Card
+                key={j}
+                small
+                title={
+                  <span
+                    style={{ color: CLUSTER[j % CLUSTER.length] }}
+                  >{`Cluster ${j + 1} · ${idx.length} variants`}</span>
+                }
+              >
                 <p className="note">
-                  Mean OTTV {avg('ottv').toFixed(1)} · sDA {avg('sDA').toFixed(0)}% · cost ${Math.round(avg('cost')).toLocaleString('en-US')}. Most common motif:{' '}
-                  {top ? (MOTIFS[top[0] as keyof typeof MOTIFS] ? MOTIFS[top[0] as keyof typeof MOTIFS][0] : top[0]) : '–'} ({top ? top[1] : 0}). Representative:{' '}
-                  {pca.items[rep].name}.
+                  Mean OTTV {avg('ottv').toFixed(1)} · sDA {avg('sDA').toFixed(0)}% · cost $
+                  {Math.round(avg('cost')).toLocaleString('en-US')}. Most common motif:{' '}
+                  {top
+                    ? MOTIFS[top[0] as keyof typeof MOTIFS]
+                      ? MOTIFS[top[0] as keyof typeof MOTIFS][0]
+                      : top[0]
+                    : '–'}{' '}
+                  ({top ? top[1] : 0}). Representative: {pca.items[rep].name}.
                 </p>
-                <img src={thumbUrl(pca.items[rep].P)} alt={'Elevation of ' + pca.items[rep].name} width={120} style={{ borderRadius: 8, marginTop: 8 }} />
+                <img
+                  src={thumbUrl(pca.items[rep].P)}
+                  alt={'Elevation of ' + pca.items[rep].name}
+                  width={120}
+                  style={{ borderRadius: 8, marginTop: 8 }}
+                />
               </Card>
             );
           })}
@@ -572,13 +670,17 @@ function Nsga() {
   const [cm, setCm] = useState<MetricKey>('cost');
   const [w, setW] = useState({ e: 50, d: 50, c: 50 });
   const [rot, setRot] = useState(35);
-  const [note, setNote] = useState('Multi-objective genetic search (NSGA-II): energy (OTTV), daylight (sDA), cost. Click a point to put it on the facade.');
+  const [note, setNote] = useState(
+    'Multi-objective genetic search (NSGA-II): energy (OTTV), daylight (sDA), cost. Click a point to put it on the facade.',
+  );
   const pos: [number, number][] = [];
   const run = async () => {
     const out = await runJob('NSGA-II', { kind: 'nsga' }, { apply: false });
     if (out?.nsga) {
       useMl.getState().set({ nsga: { ...out.nsga, sel: -1 } });
-      setNote(`${out.nsga.front.length} non-dominated designs (energy = OTTV ↓, daylight = sDA ↑, cost ↓). Click a point to apply it. All values come from the physics model; NSGA-II only searches.`);
+      setNote(
+        `${out.nsga.front.length} non-dominated designs (energy = OTTV ↓, daylight = sDA ↑, cost ↓). Click a point to apply it. All values come from the physics model; NSGA-II only searches.`,
+      );
     }
   };
   const best = ns ? nsBest(ns.front, w.e, w.d, w.c) : -1;
@@ -652,9 +754,18 @@ function Nsga() {
       g.strokeStyle = T.line;
       (
         [
-          [[-0.5, -0.5, -0.5], [0.5, -0.5, -0.5]],
-          [[-0.5, -0.5, -0.5], [-0.5, 0.5, -0.5]],
-          [[-0.5, -0.5, -0.5], [-0.5, -0.5, 0.5]],
+          [
+            [-0.5, -0.5, -0.5],
+            [0.5, -0.5, -0.5],
+          ],
+          [
+            [-0.5, -0.5, -0.5],
+            [-0.5, 0.5, -0.5],
+          ],
+          [
+            [-0.5, -0.5, -0.5],
+            [-0.5, -0.5, 0.5],
+          ],
         ] as number[][][]
       ).forEach(([a, b], i) => {
         const A = prj(a),
@@ -712,7 +823,11 @@ function Nsga() {
       ax.forEach((t, i) => {
         const a = (i / 6) * 2 * Math.PI - Math.PI / 2;
         g.fillStyle = T.ink;
-        g.fillText(t, rx + Math.cos(a) * (Rr + 8) - (Math.cos(a) < -0.1 ? g.measureText(t).width : 0), ry + Math.sin(a) * (Rr + 14));
+        g.fillText(
+          t,
+          rx + Math.cos(a) * (Rr + 8) - (Math.cos(a) < -0.1 ? g.measureText(t).width : 0),
+          ry + Math.sin(a) * (Rr + 14),
+        );
       });
       const polyR = (v: number[], col: string, fill: boolean) => {
         g.beginPath();
@@ -737,7 +852,11 @@ function Nsga() {
       const sm = ns.sel >= 0 ? ns.pop[ns.sel] : bi >= 0 ? ns.pop[bi] : null;
       if (sm) polyR(vec(sm.m), T.blue, true);
       g.fillStyle = T.mut;
-      g.fillText('grey = current design · blue = ' + (ns.sel >= 0 ? 'selected' : 'best-for-weights') + ' Pareto design', 10, H - 8);
+      g.fillText(
+        'grey = current design · blue = ' + (ns.sel >= 0 ? 'selected' : 'best-for-weights') + ' Pareto design',
+        10,
+        H - 8,
+      );
     },
     [ns, w, bi, M],
   );
@@ -772,7 +891,15 @@ function Nsga() {
               <span>{l}</span>
               <span className="val">{w[k]}</span>
             </label>
-            <input type="range" min={0} max={100} value={w[k]} aria-label={l} style={{ ['--pct' as string]: w[k] + '%' }} onChange={(e) => setW({ ...w, [k]: +e.target.value })} />
+            <input
+              type="range"
+              min={0}
+              max={100}
+              value={w[k]}
+              aria-label={l}
+              style={{ ['--pct' as string]: w[k] + '%' }}
+              onChange={(e) => setW({ ...w, [k]: +e.target.value })}
+            />
           </div>
         ))}
       </div>
@@ -818,7 +945,15 @@ function Nsga() {
               <span>Rotate</span>
               <span className="val">{rot}°</span>
             </label>
-            <input type="range" min={0} max={360} value={rot} aria-label="Rotate" style={{ ['--pct' as string]: (rot / 360) * 100 + '%' }} onChange={(e) => setRot(+e.target.value)} />
+            <input
+              type="range"
+              min={0}
+              max={360}
+              value={rot}
+              aria-label="Rotate"
+              style={{ ['--pct' as string]: (rot / 360) * 100 + '%' }}
+              onChange={(e) => setRot(+e.target.value)}
+            />
           </div>
         </Card>
         <Card title="Radar: current vs selected" small>
@@ -892,9 +1027,22 @@ function Knn() {
         </button>
         <label className="check">
           Neighbours
-          <input className="input" style={{ width: 70 }} type="number" min={3} max={5} value={k} onChange={(e) => setK(+e.target.value)} />
+          <input
+            className="input"
+            style={{ width: 70 }}
+            type="number"
+            min={3}
+            max={5}
+            value={k}
+            onChange={(e) => setK(+e.target.value)}
+          />
         </label>
-        <button type="button" className="btn" disabled={!knn} onClick={() => knn && change({ motif: knn.sm, open: knn.so })}>
+        <button
+          type="button"
+          className="btn"
+          disabled={!knn}
+          onClick={() => knn && change({ motif: knn.sm, open: knn.so })}
+        >
           Apply suggestion
         </button>
       </div>
@@ -906,7 +1054,11 @@ function Knn() {
       <div className="ml-grid" style={{ marginTop: 12 }}>
         <Card title="Climate similarity map" small>
           <div ref={map.box}>
-            <canvas ref={map.cv} role="img" aria-label={knn ? 'Nearest climates: ' + knn.nb.map((r) => r.n).join(', ') : 'Map of the 28 cities'} />
+            <canvas
+              ref={map.cv}
+              role="img"
+              aria-label={knn ? 'Nearest climates: ' + knn.nb.map((r) => r.n).join(', ') : 'Map of the 28 cities'}
+            />
           </div>
         </Card>
         {knn && (
@@ -958,7 +1110,8 @@ function Gmm() {
   const img = useDesign((s) => s.params.img);
   const segk = useDesign((s) => s.params.segk);
   const run = () => {
-    if (!img) return useUi.getState().toast('Load an image in Motif library → Image input and press Generate first.', 'warn');
+    if (!img)
+      return useUi.getState().toast('Load an image in Motif library → Image input and press Generate first.', 'warn');
     useMl.getState().set({ gmm: gmmRun(img.L, img.w, img.h, segk) });
   };
   const applyK = (K: Float32Array, rematch: boolean) => {
@@ -1031,7 +1184,12 @@ function Gmm() {
         <button type="button" className="btn" disabled={!gmm} onClick={() => gmm && applyK(gmmLabelsToK(gmm), true)}>
           Use GMM labels on the facade
         </button>
-        <button type="button" className="btn" disabled={!img} onClick={() => img && applyK(segmentImage(img.L, segk), false)}>
+        <button
+          type="button"
+          className="btn"
+          disabled={!img}
+          onClick={() => img && applyK(segmentImage(img.L, segk), false)}
+        >
           Back to k-means labels
         </button>
       </div>
@@ -1074,7 +1232,11 @@ function Surrogate() {
   const valid = !!sur && sur.ctx === ctxSig({ ...engine, S });
   const [cmp, setCmp] = useState(false);
   const train = async () => {
-    const out = await runJob('Training the fast estimator', { kind: 'surrogate', doe: useMl.getState().doe }, { apply: false });
+    const out = await runJob(
+      'Training the fast estimator',
+      { kind: 'surrogate', doe: useMl.getState().doe },
+      { apply: false },
+    );
     if (out?.surrogate) useMl.getState().set({ sur: out.surrogate.sur, doe: out.surrogate.doe });
   };
   const err = useChart(
@@ -1176,7 +1338,7 @@ function Surrogate() {
 // ------------------------------------------------------------------ 8. calibration + outliers
 function Calibration() {
   const [txt, setTxt] = useState('');
-  const [fit, setFit] = useState<ReturnType<typeof calFitNumbers> & { x: number[]; y: number[] } | null>(null);
+  const [fit, setFit] = useState<(ReturnType<typeof calFitNumbers> & { x: number[]; y: number[] }) | null>(null);
   const out = useMl((s) => s.outliers);
   const epw = useDesign((s) => s.params.epw);
   const [note, setNote] = useState('');
@@ -1184,7 +1346,9 @@ function Calibration() {
     const rows = parseCalibration(txt);
     if (rows.length < 4) {
       setFit(null);
-      setNote('Paste at least 4 lines of "model, measured" (for example monthly cooling energy). No measured data is bundled with this tool.');
+      setNote(
+        'Paste at least 4 lines of "model, measured" (for example monthly cooling energy). No measured data is bundled with this tool.',
+      );
       return;
     }
     const x = rows.map((r) => r[0]),
@@ -1257,7 +1421,8 @@ function Calibration() {
   const ts = useChart(
     200,
     (g, W) => {
-      if (!out) return void ((g.fillStyle = T.mut), g.fillText(epw ? 'Press Scan loaded EPW.' : 'No EPW loaded.', 10, 24));
+      if (!out)
+        return void ((g.fillStyle = T.mut), g.fillText(epw ? 'Press Scan loaded EPW.' : 'No EPW loaded.', 10, 24));
       frame(g, 46, 12, W - 14, 160, 'hour of year', 'GHI (W/m²)', T.line, T.mut);
       const X = out.ghi,
         n = X.length,
@@ -1292,7 +1457,13 @@ function Calibration() {
         <label className="sr-only" htmlFor="cal">
           Model and measured pairs
         </label>
-        <textarea id="cal" className="input" placeholder={'model, measured\none pair per line (for example monthly cooling kWh)'} value={txt} onChange={(e) => setTxt(e.target.value)} />
+        <textarea
+          id="cal"
+          className="input"
+          placeholder={'model, measured\none pair per line (for example monthly cooling kWh)'}
+          value={txt}
+          onChange={(e) => setTxt(e.target.value)}
+        />
         <div className="row" style={{ marginTop: 8 }}>
           <button type="button" className="btn primary" onClick={doFit}>
             Fit calibration
@@ -1311,7 +1482,10 @@ function Calibration() {
           type="button"
           className="btn primary"
           onClick={async () => {
-            if (!epw) return useUi.getState().toast('Load a .epw weather file (Location & climate) to scan its hourly data.', 'warn');
+            if (!epw)
+              return useUi
+                .getState()
+                .toast('Load a .epw weather file (Location & climate) to scan its hourly data.', 'warn');
             const o = await runJob('Scanning the EPW', { kind: 'outliers' }, { apply: false });
             if (o?.outliers) useMl.getState().set({ outliers: o.outliers });
           }}
@@ -1320,8 +1494,9 @@ function Calibration() {
         </button>
         {out && (
           <p className="note">
-            {out.n} hourly rows. Isolation forest (60 trees) top 1 % and robust z-score above 3.5 on any of GHI, DNI, DHI, dry-bulb and wind: {out.flagged} hours flagged (
-            {out.extreme} rows have |z| above 6). Detection only: the data is not modified, and flags are candidates for inspection, not proven errors.
+            {out.n} hourly rows. Isolation forest (60 trees) top 1 % and robust z-score above 3.5 on any of GHI, DNI,
+            DHI, dry-bulb and wind: {out.flagged} hours flagged ({out.extreme} rows have |z| above 6). Detection only:
+            the data is not modified, and flags are candidates for inspection, not proven errors.
           </p>
         )}
         <div ref={ts.box}>

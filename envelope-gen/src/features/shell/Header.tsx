@@ -7,7 +7,6 @@ export const SECTIONS: readonly (readonly [Section, string])[] = [
   ['design', 'Design'],
   ['performance', 'Performance'],
   ['insights', 'Insights'],
-  ['cities', 'Cities'],
   ['library', 'Library'],
   ['compare', 'Compare'],
   ['savings', 'Savings'],
@@ -22,7 +21,13 @@ export function Header() {
   const fast = useResult((s) => s.fast);
   return (
     <header className="header">
-      <button type="button" className="btn icon ghost" title="Start page" aria-label="Start page" onClick={() => useUi.getState().set({ landing: true })}>
+      <button
+        type="button"
+        className="btn icon ghost"
+        title="Start page"
+        aria-label="Start page"
+        onClick={() => useUi.getState().set({ landing: true })}
+      >
         <Home size={20} strokeWidth={1.5} />
       </button>
       <div className="logo">
@@ -37,10 +42,23 @@ export function Header() {
       </div>
       <NavPills label="Sections" items={SECTIONS} value={section} onChange={go} />
       <div className="header-actions">
-        <button type="button" className="btn icon ghost" title="Undo the last parameter change" aria-label="Undo" disabled={!canUndo} onClick={undoParams}>
+        <button
+          type="button"
+          className="btn icon ghost"
+          title="Undo the last parameter change"
+          aria-label="Undo"
+          disabled={!canUndo}
+          onClick={undoParams}
+        >
           <Undo2 size={20} strokeWidth={1.5} />
         </button>
-        <button type="button" className="btn icon ghost" title="Reset all parameters to the starting design (saved variants are kept)" aria-label="Reset" onClick={resetParams}>
+        <button
+          type="button"
+          className="btn icon ghost"
+          title="Reset all parameters to the starting design (saved variants are kept)"
+          aria-label="Reset"
+          onClick={resetParams}
+        >
           <RotateCcw size={20} strokeWidth={1.5} />
         </button>
         <PillTabs
@@ -53,7 +71,13 @@ export function Header() {
           value={simple ? 's' : 'a'}
           onChange={(v) => useUi.getState().setSimple(v === 's')}
         />
-        <button type="button" className="btn icon ghost" title="How do I…?" aria-label="Help" onClick={() => useUi.getState().set({ helpOpen: true })}>
+        <button
+          type="button"
+          className="btn icon ghost"
+          title="How do I…?"
+          aria-label="Help"
+          onClick={() => useUi.getState().set({ helpOpen: true })}
+        >
           <CircleHelp size={20} strokeWidth={1.5} />
         </button>
       </div>

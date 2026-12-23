@@ -2,6 +2,7 @@
 //   base → (glazing, daylight grid, typology) [v2] → (360°, structure, economics) [v3] → (DGP, comfort, UHI, wind) [v4].
 import type { Ctx } from '../context';
 import { sfFor } from '../climate/irradiance';
+import { accCapex, hasComponents } from '../components';
 import type { BlockFn, Build, Metrics } from '../types';
 import { aggregate, applyGlazing, dgpOf, reecon, structOf } from './building';
 import { comfortOf, uhiOf } from './comfort';
@@ -41,6 +42,10 @@ function calcV3(ctx: Ctx, Bq: Build, sf0: number, lat: number, blkG: BlockFn | n
   const st = structOf(S, Bq, r, n);
   r.str = st;
   r.capex = { ...r.capex, frame: st.capex };
+  if (hasComponents(S)) {
+    const acc = accCapex(S) * n;
+    if (acc > 0) r.capex = { ...r.capex, acc };
+  }
   reecon(S, r, n);
   r.dgp = dgpOf(r, Bq);
   r.n = n;

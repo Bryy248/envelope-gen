@@ -5,7 +5,8 @@ import { ASSUMPTIONS } from '../../core/physics/ottv';
 import { doExport } from '../../state/actions';
 import { useDesign, useResult, useUi, type Currency } from '../../state/stores';
 
-const f2 = (x: number | string) => (typeof x === 'number' ? (Math.abs(x) >= 100 ? Math.round(x).toLocaleString('en-US') : x.toFixed(2)) : x);
+const f2 = (x: number | string) =>
+  typeof x === 'number' ? (Math.abs(x) >= 100 ? Math.round(x).toLocaleString('en-US') : x.toFixed(2)) : x;
 
 /** Savings vs bare glazing, with a USD or IDR (PLN tariff) view of the energy costs. Legacy `sv()`. */
 export default function SavingsPage() {
@@ -16,8 +17,10 @@ export default function SavingsPage() {
   const rows = perfRows(S, M).map((r) => {
     if (currency !== 'IDR') return r;
     // Energy-cost rows: kWh × PLN tariff instead of the fixed US$0.12/kWh.
-    if (r[0] === 'Annual cooling cost ($)') return ['Annual cooling cost (Rp)', M.ec0 * idr, M.ec * idr, 's'] as typeof r;
-    if (r[0] === 'Net energy cost ($)') return ['Net energy cost (Rp)', (M.ec0 + M.L0) * idr, (M.ec + M.L1) * idr, 's'] as typeof r;
+    if (r[0] === 'Annual cooling cost ($)')
+      return ['Annual cooling cost (Rp)', M.ec0 * idr, M.ec * idr, 's'] as typeof r;
+    if (r[0] === 'Net energy cost ($)')
+      return ['Net energy cost (Rp)', (M.ec0 + M.L0) * idr, (M.ec + M.L1) * idr, 's'] as typeof r;
     return r;
   });
   const cap = capexRows(S, M);
@@ -25,9 +28,11 @@ export default function SavingsPage() {
     <div className="page">
       <h1 className="page-title">Savings</h1>
       <p className="page-sub">
-        Baseline = the same facade with bare glazing. Assumes COP {ASSUMPTIONS.COP}, {currency === 'IDR' ? `Rp ${idr.toLocaleString('en-US')}` : `US$${ASSUMPTIONS.tariffUsd}`}/kWh,{' '}
-        {ASSUMPTIONS.co2PerKwh} kg CO₂/kWh, lighting {ASSUMPTIONS.lightingWm2} W/m² for {ASSUMPTIONS.lightingHours.toLocaleString('en-US')} h. Simplified early-design
-        estimates; validate with EnergyPlus or Radiance.
+        Baseline = the same facade with bare glazing. Assumes COP {ASSUMPTIONS.COP},{' '}
+        {currency === 'IDR' ? `Rp ${idr.toLocaleString('en-US')}` : `US$${ASSUMPTIONS.tariffUsd}`}/kWh,{' '}
+        {ASSUMPTIONS.co2PerKwh} kg CO₂/kWh, lighting {ASSUMPTIONS.lightingWm2} W/m² for{' '}
+        {ASSUMPTIONS.lightingHours.toLocaleString('en-US')} h. Simplified early-design estimates; validate with
+        EnergyPlus or Radiance.
       </p>
       <div className="row" style={{ marginBottom: 16 }}>
         <PillTabs
@@ -59,8 +64,8 @@ export default function SavingsPage() {
       </div>
       {currency === 'IDR' && (
         <p className="note" style={{ marginTop: -8, marginBottom: 16 }}>
-          Rupiah applies to the energy-cost rows (kWh × PLN tariff). Capital costs, NPV and payback stay in US$ because the cost model is in US$ and no exchange rate
-          is assumed. The CSV export keeps the legacy US$ format.
+          Rupiah applies to the energy-cost rows (kWh × PLN tariff). Capital costs, NPV and payback stay in US$ because
+          the cost model is in US$ and no exchange rate is assumed. The CSV export keeps the legacy US$ format.
         </p>
       )}
       <div className="cols-2" style={{ alignItems: 'start' }}>
@@ -106,7 +111,9 @@ export default function SavingsPage() {
                       <td>{r[0]}</td>
                       <td className="r num">{f2(r[1])}</td>
                       <td className="r num">{f2(r[2])}</td>
-                      <td className={'r num' + (typeof d[0] === 'number' && d[0] > 0 ? ' best' : '')}>{d[0] === '' ? '' : f2(d[0])}</td>
+                      <td className={'r num' + (typeof d[0] === 'number' && d[0] > 0 ? ' best' : '')}>
+                        {d[0] === '' ? '' : f2(d[0])}
+                      </td>
                       <td className="r num">{d[1] === '' ? '' : d[1].toFixed(1) + '%'}</td>
                     </tr>
                   );

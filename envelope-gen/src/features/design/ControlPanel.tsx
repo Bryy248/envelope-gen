@@ -58,6 +58,9 @@ import { runJob } from '../../state/engine';
 import { useDesign, useMl, useResult, useUi } from '../../state/stores';
 import * as SL from './sliderDefs';
 import { SegPreview } from './SegPreview';
+import { ComponentsGroup } from './ComponentsGroup';
+import { PrecedentReport } from './PrecedentReport';
+import { rebuildFromPhoto } from '../../state/precedent';
 import { TypeThumb } from './TypeThumb';
 import { drawMap } from '../../render/sunpath';
 
@@ -69,6 +72,7 @@ type GroupId =
   | 'bld'
   | 'comfort'
   | 'type'
+  | 'comp'
   | 'motif'
   | 'var'
   | 'xform'
@@ -78,14 +82,14 @@ type GroupId =
   | 'mat'
   | 'room'
   | 'wind';
-const ADVANCED = new Set<GroupId>(['xform', 'perf', 'room', 'wind', 'motif', 'addons', 'comfort', 'var']);
+const ADVANCED = new Set<GroupId>(['comp', 'xform', 'perf', 'room', 'wind', 'motif', 'addons', 'comfort', 'var']);
 const PATH_GROUPS: Record<string, GroupId[] | null> = {
   quick: ['quick'],
   compare: ['quick'],
   site: ['quick', 'loc', 'ctx'],
   manual: null,
   import: null,
-  precedent: ['quick', 'motif'],
+  precedent: ['quick', 'motif', 'comp'],
 };
 
 function useVisible() {
@@ -123,6 +127,7 @@ export function ControlPanel() {
       {G('bld', <BuildingEnvelope />)}
       {G('comfort', <ComfortGroup />)}
       {G('type', <FacadeTypeGroup />)}
+      {G('comp', <ComponentsGroup />)}
       {G('motif', <MotifGroup />)}
       {G('var', <VariationGroup />)}
       {G(
@@ -648,12 +653,18 @@ function MotifGroup() {
           Image input
         </button>
         {(S.imgPend || S.img) && (
+          <button type="button" className="btn small primary" onClick={() => void rebuildFromPhoto()}>
+            Rebuild from photo
+          </button>
+        )}
+        {(S.imgPend || S.img) && (
           <button
             type="button"
-            className="btn small primary"
+            className="btn small"
+            title="Legacy: map the photo to one motif and material"
             onClick={() => void (S.imgPend ? generateFromImage() : rematchImage())}
           >
-            {S.imgPend ? 'Generate model from image' : 'Re-match to image'}
+            {S.imgPend ? 'Pattern match only' : 'Re-match pattern'}
           </button>
         )}
         {(S.imgPend || S.img) && (
@@ -670,6 +681,7 @@ function MotifGroup() {
         onChange={(e) => e.target.files?.[0] && void loadImageFile(e.target.files[0])}
       />
       {imgNote && <p className="note">{imgNote}</p>}
+      <PrecedentReport />
       <SegPreview />
       <Check label="Invert image (dark = open)" checked={S.imginv} onChange={(v) => change({ imginv: v })} />
       <Slider def={SL.SEGK} />

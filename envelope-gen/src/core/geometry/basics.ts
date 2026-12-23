@@ -79,7 +79,8 @@ export const area = (S: DesignParams): number => {
 export function inPoly(x: number, y: number, p: readonly Pt[]): boolean {
   let c = false;
   for (let i = 0, j = p.length - 1; i < p.length; j = i++)
-    if (p[i][1] > y !== p[j][1] > y && x < ((p[j][0] - p[i][0]) * (y - p[i][1])) / (p[j][1] - p[i][1]) + p[i][0]) c = !c;
+    if (p[i][1] > y !== p[j][1] > y && x < ((p[j][0] - p[i][0]) * (y - p[i][1])) / (p[j][1] - p[i][1]) + p[i][0])
+      c = !c;
   return c;
 }
 
