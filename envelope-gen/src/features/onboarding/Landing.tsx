@@ -1,6 +1,19 @@
-import { Compass, Download, FolderOpen, Layers, MapPin, Pause, Play, Scale, Shapes, SlidersHorizontal, Image as ImageIcon, Wand2 } from 'lucide-react';
-import { useEffect, useState, type ReactNode } from 'react';
-import { enterStudio } from '../../state/actions';
+import {
+  Compass,
+  Download,
+  FolderOpen,
+  Layers,
+  MapPin,
+  Pause,
+  Play,
+  Scale,
+  Shapes,
+  SlidersHorizontal,
+  Image as ImageIcon,
+  Wand2,
+} from 'lucide-react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { enterStudio, startFromPrecedent } from '../../state/actions';
 import type { StartPath } from '../../state/stores';
 
 const SLIDES: readonly [ReactNode, string, string][] = [
@@ -10,10 +23,20 @@ const SLIDES: readonly [ReactNode, string, string][] = [
   [<Download key="d" size={28} strokeWidth={1.5} />, '4. Tune and export', 'Per-metric tuning, CSV, DXF, OBJ'],
 ];
 
-const PATHS: readonly [StartPath, ReactNode, string, string, boolean?][] = [
+const PATHS: readonly [StartPath, ReactNode, string, string][] = [
   ['quick', <Compass key="q" size={22} strokeWidth={1.5} />, 'Quickstart', 'Pick a preset, auto-design to a goal'],
-  ['manual', <SlidersHorizontal key="m" size={22} strokeWidth={1.5} />, 'Manual control', 'Open every parameter yourself'],
-  ['precedent', <ImageIcon key="p" size={22} strokeWidth={1.5} />, 'Precedent input', 'Start from a reference image (soon)', true],
+  [
+    'manual',
+    <SlidersHorizontal key="m" size={22} strokeWidth={1.5} />,
+    'Manual control',
+    'Open every parameter yourself',
+  ],
+  [
+    'precedent',
+    <ImageIcon key="p" size={22} strokeWidth={1.5} />,
+    'Precedent input',
+    'Match the facade to a reference photo',
+  ],
   ['compare', <Scale key="c" size={22} strokeWidth={1.5} />, 'Compare presets', 'Auto-design all 8 types at once'],
   ['site', <MapPin key="s" size={22} strokeWidth={1.5} />, 'Site-first', 'Set location and climate before design'],
   ['import', <FolderOpen key="i" size={22} strokeWidth={1.5} />, 'Import design', 'Reopen the variant library'],
@@ -23,6 +46,7 @@ export function Landing() {
   const reduce = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
   const [i, setI] = useState(0);
   const [playing, setPlaying] = useState(!reduce);
+  const fileRef = useRef<HTMLInputElement>(null);
   useEffect(() => {
     if (!playing) return;
     const t = setInterval(() => setI((v) => (v + 1) % SLIDES.length), 2400);
@@ -49,7 +73,12 @@ export function Landing() {
                 <button key={k} type="button" aria-pressed={k === i} aria-label={s[1]} onClick={() => setI(k)} />
               ))}
             </div>
-            <button type="button" className="lg-play" onClick={() => setPlaying(!playing)} aria-label={playing ? 'Pause walkthrough' : 'Play walkthrough'}>
+            <button
+              type="button"
+              className="lg-play"
+              onClick={() => setPlaying(!playing)}
+              aria-label={playing ? 'Pause walkthrough' : 'Play walkthrough'}
+            >
               {playing ? <Pause size={16} strokeWidth={1.5} /> : <Play size={16} strokeWidth={1.5} />}
             </button>
           </div>
@@ -60,14 +89,28 @@ export function Landing() {
         </section>
         <h2 className="lg-h">Choose how to start</h2>
         <div className="lg-grid">
-          {PATHS.map(([p, icon, t, d, soon]) => (
-            <button key={p} type="button" className="lg-card" disabled={soon} onClick={() => enterStudio(p)} aria-describedby={'lgd-' + p}>
+          {PATHS.map(([p, icon, t, d]) => (
+            <button
+              key={p}
+              type="button"
+              className="lg-card"
+              onClick={() => (p === 'precedent' ? fileRef.current?.click() : enterStudio(p))}
+              aria-describedby={'lgd-' + p}
+            >
               <span className="lg-ic">{icon}</span>
               <b>{t}</b>
               <small id={'lgd-' + p}>{d}</small>
             </button>
           ))}
         </div>
+        <input
+          ref={fileRef}
+          type="file"
+          accept="image/*"
+          hidden
+          data-testid="precedent-file"
+          onChange={(e) => e.target.files?.[0] && void startFromPrecedent(e.target.files[0])}
+        />
         <p className="lg-foot">All six start options open the same studio.</p>
       </div>
     </div>

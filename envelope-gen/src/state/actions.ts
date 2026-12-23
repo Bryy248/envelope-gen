@@ -44,13 +44,17 @@ export function undoParams(): void {
   if (!last) return;
   h.set({ undo: h.undo.slice(0, -1) });
   const cur = P();
-  useDesign.getState().replace({ ...cur, ...(JSON.parse(last) as DesignParams), epw: cur.epw, img: cur.img, imgPend: cur.imgPend });
+  useDesign
+    .getState()
+    .replace({ ...cur, ...(JSON.parse(last) as DesignParams), epw: cur.epw, img: cur.img, imgPend: cur.imgPend });
 }
 export function resetParams(): void {
   record();
   const cur = P();
   useDesign.getState().replace({ ...defaultParams(), epw: null, img: null });
-  useUi.getState().toast('All parameters reset to the starting design. Saved variants are kept. Press Undo to go back.');
+  useUi
+    .getState()
+    .toast('All parameters reset to the starting design. Saved variants are kept. Press Undo to go back.');
   void cur;
 }
 
@@ -163,10 +167,17 @@ export async function importObj(file: File, axis: 'x' | 'y' | 'z'): Promise<void
     w = Math.max(...xs) - Math.min(...xs),
     sc = w < 3 ? 12 / Math.max(w, 0.01) : 1;
   const S = { ...P() };
-  if (applyPoly(S, H.map((q) => [q[0] * sc, q[1] * sc] as Pt))) {
+  if (
+    applyPoly(
+      S,
+      H.map((q) => [q[0] * sc, q[1] * sc] as Pt),
+    )
+  ) {
     record();
     useDesign.getState().replace(S);
-    useUi.getState().note('obj', `Imported ${V3.length} vertices; hull outline ${S.w} × ${S.h} m (${H.length} corners).`);
+    useUi
+      .getState()
+      .note('obj', `Imported ${V3.length} vertices; hull outline ${S.w} × ${S.h} m (${H.length} corners).`);
   } else useUi.getState().note('obj', 'Outline too small.');
 }
 
@@ -179,7 +190,7 @@ export function applyOutline(pts: Pt[]): boolean {
 }
 
 // ------------------------------------------------------------------ image input
-export async function loadImageFile(file: File): Promise<void> {
+export async function loadImageFile(file: File): Promise<boolean> {
   const url = URL.createObjectURL(file);
   try {
     const im = new Image();
@@ -198,9 +209,16 @@ export async function loadImageFile(file: File): Promise<void> {
     x.drawImage(im, 0, 0, w, h);
     const rgb = x.getImageData(0, 0, w, h).data;
     set({ imgPend: { w, h, L: luminance(rgb, w, h), rgb } });
-    useUi.getState().note('img', 'Image loaded. Press Generate model from image to segment it and apply the k-means bands to the facade.');
+    useUi
+      .getState()
+      .note(
+        'img',
+        'Image loaded. Press Generate model from image to segment it and apply the k-means bands to the facade.',
+      );
+    return true;
   } catch (e) {
     useUi.getState().note('img', e instanceof Error ? e.message : String(e));
+    return false;
   } finally {
     URL.revokeObjectURL(url);
   }
@@ -228,7 +246,10 @@ export function clearImage(): void {
 }
 
 // ------------------------------------------------------------------ OSM context (Overpass, single endpoint with retry)
-const OSM_PRESETS: Record<'cbd' | 'mid' | 'sub', { h: [number, number]; w: [number, number]; gap: [number, number]; d0: number; rows: number; n: string }> = {
+const OSM_PRESETS: Record<
+  'cbd' | 'mid' | 'sub',
+  { h: [number, number]; w: [number, number]; gap: [number, number]; d0: number; rows: number; n: string }
+> = {
   cbd: { h: [60, 160], w: [22, 38], gap: [8, 14], d0: 14, rows: 3, n: 'Dense CBD' },
   mid: { h: [18, 38], w: [16, 30], gap: [10, 18], d0: 18, rows: 3, n: 'Mid-Rise Urban' },
   sub: { h: [5, 10], w: [10, 16], gap: [14, 24], d0: 30, rows: 2, n: 'Suburban' },
@@ -282,7 +303,11 @@ async function overpass(q: string, timeoutMs: number): Promise<{ elements?: Over
   const ac = new AbortController(),
     tm = setTimeout(() => ac.abort(), timeoutMs);
   try {
-    const res = await fetch('https://overpass-api.de/api/interpreter', { method: 'POST', body: 'data=' + encodeURIComponent(q), signal: ac.signal });
+    const res = await fetch('https://overpass-api.de/api/interpreter', {
+      method: 'POST',
+      body: 'data=' + encodeURIComponent(q),
+      signal: ac.signal,
+    });
     if (!res.ok) throw new Error('HTTP ' + res.status);
     return (await res.json()) as { elements?: OverpassEl[] };
   } finally {
@@ -345,8 +370,12 @@ export async function fetchOsm(fallback: OsmPreset): Promise<void> {
     }
   }
   setContext(osmPreset(fallback));
-  const why = lastErr instanceof Error ? (lastErr.name === 'AbortError' ? 'timeout' : lastErr.message) : String(lastErr);
-  ui.note('osm', `Live OSM not available after 2 tries (${why}). Applied the ${OSM_PRESETS[fallback].n} preset instead.`);
+  const why =
+    lastErr instanceof Error ? (lastErr.name === 'AbortError' ? 'timeout' : lastErr.message) : String(lastErr);
+  ui.note(
+    'osm',
+    `Live OSM not available after 2 tries (${why}). Applied the ${OSM_PRESETS[fallback].n} preset instead.`,
+  );
 }
 
 // ------------------------------------------------------------------ library (IndexedDB)
@@ -357,14 +386,18 @@ export async function initLibrary(): Promise<void> {
   const raw = await loadLibrary<StoredVariant | Variant>();
   const variants = raw.map((v) => {
     const M = v.M as PackedMetrics & { df?: unknown };
-    return { ...v, M: 'dfA' in M ? unpackMetrics(M) : unpackMetrics({ ...(M as object), dfA: 0 } as PackedMetrics) } as Variant;
+    return {
+      ...v,
+      M: 'dfA' in M ? unpackMetrics(M) : unpackMetrics({ ...(M as object), dfA: 0 } as PackedMetrics),
+    } as Variant;
   });
   useLibrary.setState({ variants, loaded: true });
 }
 async function persist(vs: Variant[]): Promise<void> {
   useLibrary.getState().setVariants(vs);
   const ok = await saveLibrary(vs.map((v) => ({ ...v, P: persistableParams(v.P), M: packMetrics(v.M) })));
-  if (!ok) useUi.getState().toast('Storage is blocked in this browser. Variants are kept until you close the tab.', 'warn');
+  if (!ok)
+    useUi.getState().toast('Storage is blocked in this browser. Variants are kept until you close the tab.', 'warn');
 }
 export async function saveVariant(): Promise<void> {
   const S = P(),
@@ -408,7 +441,15 @@ export function exportLibrary(): void {
   const vs = useLibrary.getState().variants;
   download(
     'envelope-gen_library_' + today() + '.json',
-    JSON.stringify({ app: 'envelope-gen', version: 1, variants: vs.map((v) => ({ ...v, P: persistableParams(v.P), M: packMetrics(v.M) })) }, null, 1),
+    JSON.stringify(
+      {
+        app: 'envelope-gen',
+        version: 1,
+        variants: vs.map((v) => ({ ...v, P: persistableParams(v.P), M: packMetrics(v.M) })),
+      },
+      null,
+      1,
+    ),
     'application/json',
   );
 }
@@ -418,7 +459,9 @@ export async function importLibrary(file: File): Promise<void> {
     const arr = Array.isArray(j) ? j : j.variants || [];
     const cur = useLibrary.getState().variants;
     let n = cur.reduce((m, v) => Math.max(m, v.n || 0), 0);
-    const add = arr.map((v) => ({ ...v, n: ++n, sel: false, P: { ...defaultParams(), ...v.P }, M: unpackMetrics(v.M) }) as Variant);
+    const add = arr.map(
+      (v) => ({ ...v, n: ++n, sel: false, P: { ...defaultParams(), ...v.P }, M: unpackMetrics(v.M) }) as Variant,
+    );
     await persist([...cur, ...add]);
     useUi.getState().toast(`Imported ${add.length} variant${add.length === 1 ? '' : 's'}.`, 'good');
   } catch (e) {
@@ -428,7 +471,11 @@ export async function importLibrary(file: File): Promise<void> {
 
 // ------------------------------------------------------------------ exports
 const today = () => new Date().toISOString().slice(0, 10);
-const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+const slug = (s: string) =>
+  s
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '');
 const TYPE_SLUG: Record<FacadeType, string> = {
   perf: 'perforated',
   kin: 'kinetic',
@@ -446,7 +493,18 @@ export function exportBase(): string {
   return `envelope-gen_${TYPE_SLUG[S.ftype]}_${slug(city)}_${today()}`;
 }
 
-export type ExportKind = 'png' | 'pdf' | 'svg' | 'json' | 'dxf' | 'dxfzip' | 'obj' | 'objzip' | 'csv' | 'panels' | 'all';
+export type ExportKind =
+  | 'png'
+  | 'pdf'
+  | 'svg'
+  | 'json'
+  | 'dxf'
+  | 'dxfzip'
+  | 'obj'
+  | 'objzip'
+  | 'csv'
+  | 'panels'
+  | 'all';
 export async function doExport(kind: ExportKind): Promise<void> {
   if (!engine.B || !engine.M) return;
   const nm = exportBase(),
@@ -499,13 +557,22 @@ export function enterStudio(path: StartPath): void {
   const msg: Record<StartPath, string> = {
     quick: 'Quickstart. Pick a preset, then press Auto-design.',
     manual: 'Manual control. Every parameter is open.',
-    precedent: 'Precedent input is not available yet. Pick a preset to start.',
+    precedent: 'Precedent input. Matching the facade to your reference image.',
     compare: 'Compare presets. Auto-designing all 8 facade types.',
     site: 'Site-first. Set location and climate, then design the facade.',
     import: 'Import design. Pick a saved variant from the library.',
   };
   ui.toast(msg[path]);
   window.scrollTo({ top: 0 });
+}
+/** Precedent path: open the studio and match the active facade type to a reference photo. */
+export async function startFromPrecedent(file: File): Promise<void> {
+  enterStudio('precedent');
+  if (!(await loadImageFile(file))) {
+    useUi.getState().toast(useUi.getState().notes.img || 'Could not load that image.', 'warn');
+    return;
+  }
+  await generateFromImage();
 }
 export function tourSeen(): boolean {
   return !!lsGet(KEYS.tour);
@@ -517,7 +584,9 @@ export function markTourSeen(): void {
 export async function compareAllTypes(): Promise<void> {
   const out = await runJob('Comparing all facade types', { kind: 'compareAll' }, { apply: false });
   if (out?.compareAll)
-    useMl.getState().set({ compareAll: out.compareAll.map((r) => ({ ...r, m: unpackMetrics(r.m as unknown as PackedMetrics) })) });
+    useMl
+      .getState()
+      .set({ compareAll: out.compareAll.map((r) => ({ ...r, m: unpackMetrics(r.m as unknown as PackedMetrics) })) });
 }
 
 // ------------------------------------------------------------------ glance fixes (legacy v5 `shade`, `FIX`)

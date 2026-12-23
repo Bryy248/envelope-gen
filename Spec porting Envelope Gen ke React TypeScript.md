@@ -157,7 +157,8 @@ Aplikasi terdiri dari layar pembuka dan delapan bagian yang di HTML lama dijangk
 
 - Intro animasi empat langkah (Pick a type → Auto-design to a goal → Explore 10 layers → Tune & export), bisa dijeda.
 - Tur 60 detik, hanya muncul sekali (`envgen_tour`).
-- Enam jalur awal: Quickstart, Manual control, Precedent input (masih “soon”), Compare presets, Site-first, Import design.
+- Enam jalur awal: Quickstart, Manual control, Precedent input, Compare presets, Site-first, Import design.
+- **Precedent input** (fitur baru, tidak ada di HTML yang masih berlabel “soon”): klik kartu → pilih foto referensi → studio terbuka di bagian Design → foto dimuat, disegmentasi k-means, lalu job `matchImage` di worker mencocokkan motif dan material ke foto (alur yang sama dengan Image input → *Generate model from image*). Panel yang tampil hanya Quick start dan Motif library (terbuka otomatis, tetap tampil di mode Simple). Pencocokan berbasis pola dan warna fasad; bentuk massa bangunan dari foto tidak dikenali, jadi tipe fasad dan geometri tetap dari preset aktif. Fisika tidak berubah, golden test tetap berlaku.
 - Bantuan “How do I…?” berisi 10 tautan yang melompat ke bagian terkait.
 - Mode **Simple/Advanced** (disimpan di `envgen_mode`) untuk menyembunyikan panel ahli.
 
@@ -382,7 +383,7 @@ Fase 4 dan 5 bisa berjalan paralel dengan fase 3 bila ada lebih dari satu pengem
 - [ ] **Referensi desain:** halaman panjang dengan navigasi lompat seperti HTML, atau tab/halaman terpisah?
 - [ ] **Bahasa antarmuka:** HTML berbahasa Inggris. Tetap Inggris, Indonesia, atau dua bahasa (i18n)?
 - [ ] **Nama produk:** “Envelope Gen” (deck) atau “Envelope G Alpha” (HTML)?
-- [ ] **Precedent input:** di HTML masih berlabel “soon”. Dibiarkan “soon” atau dihilangkan?
+- [x] **Precedent input:** di HTML masih berlabel “soon”. Awalnya diputuskan tetap “soon”; kemudian diaktifkan dengan memakai ulang pencocokan gambar (lihat Onboarding).
 - [ ] **Overpass API:** satu-satunya panggilan jaringan untuk data. Perlu cadangan jika API lambat atau mati?
 - [ ] **Three.js:** tetap r128 seperti HTML (paling aman untuk golden test), atau naik ke versi terbaru setelah paritas tercapai?
 - [ ] **Satuan mata uang:** Savings table memakai US$0,12/kWh. Tambahkan pilihan Rupiah (tarif PLN)?

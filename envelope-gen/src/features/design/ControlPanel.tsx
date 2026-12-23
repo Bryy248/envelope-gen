@@ -1,4 +1,19 @@
-import { Box, Building2, CloudSun, Droplets, Gauge, Layers, MapPin, Palette, PenLine, Shapes, Sparkles, SunMedium, Thermometer, Wind } from 'lucide-react';
+import {
+  Box,
+  Building2,
+  CloudSun,
+  Droplets,
+  Gauge,
+  Layers,
+  MapPin,
+  Palette,
+  PenLine,
+  Shapes,
+  Sparkles,
+  SunMedium,
+  Thermometer,
+  Wind,
+} from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Check, Group, PillTabs, Select, Slider, Sliders } from '../../components/ui';
 import { nearest } from '../../core/climate/irradiance';
@@ -47,7 +62,22 @@ import { TypeThumb } from './TypeThumb';
 import { drawMap } from '../../render/sunpath';
 
 const ic = (C: typeof Box) => <C size={18} strokeWidth={1.5} aria-hidden />;
-type GroupId = 'quick' | 'loc' | 'base' | 'bld' | 'comfort' | 'type' | 'motif' | 'var' | 'xform' | 'addons' | 'ctx' | 'perf' | 'mat' | 'room' | 'wind';
+type GroupId =
+  | 'quick'
+  | 'loc'
+  | 'base'
+  | 'bld'
+  | 'comfort'
+  | 'type'
+  | 'motif'
+  | 'var'
+  | 'xform'
+  | 'addons'
+  | 'ctx'
+  | 'perf'
+  | 'mat'
+  | 'room'
+  | 'wind';
 const ADVANCED = new Set<GroupId>(['xform', 'perf', 'room', 'wind', 'motif', 'addons', 'comfort', 'var']);
 const PATH_GROUPS: Record<string, GroupId[] | null> = {
   quick: ['quick'],
@@ -55,14 +85,15 @@ const PATH_GROUPS: Record<string, GroupId[] | null> = {
   site: ['quick', 'loc', 'ctx'],
   manual: null,
   import: null,
-  precedent: ['quick'],
+  precedent: ['quick', 'motif'],
 };
 
 function useVisible() {
   const path = useUi((s) => s.path);
   const simple = useUi((s) => s.simple);
   const only = path ? PATH_GROUPS[path] : null;
-  return (id: GroupId) => (only ? only.includes(id) : true) && !(simple && ADVANCED.has(id));
+  // Groups a start path asks for stay visible in Simple mode (precedent needs the image panel).
+  return (id: GroupId) => (only ? only.includes(id) : !(simple && ADVANCED.has(id)));
 }
 
 export function ControlPanel() {
@@ -75,7 +106,11 @@ export function ControlPanel() {
       {restricted && (
         <div className="row">
           <span className="note" style={{ margin: 0, flex: 1 }}>
-            {path === 'site' ? 'Only location and site are shown.' : 'Simple mode hides expert panels.'}
+            {path === 'site'
+              ? 'Only location and site are shown.'
+              : path === 'precedent'
+                ? 'Only presets and the image match are shown.'
+                : 'Simple mode hides expert panels.'}
           </span>
           <button type="button" className="btn small" onClick={() => useUi.getState().set({ path: 'manual' })}>
             Show all tools
@@ -123,7 +158,9 @@ function QuickSetup() {
   const glz = useDesign((s) => s.params.glz);
   const env360 = useDesign((s) => s.params.env360);
   const useBo = useMl((s) => s.useBo);
-  const msg = useUi((s) => s.notes.qmsg) || 'Pick a type and a goal, then press Auto-design. Everything else is optional fine-tuning.';
+  const msg =
+    useUi((s) => s.notes.qmsg) ||
+    'Pick a type and a goal, then press Auto-design. Everything else is optional fine-tuning.';
   const setMsg = (t: string) => useUi.getState().note('qmsg', t);
   const auto = async () => {
     record();
@@ -131,14 +168,23 @@ function QuickSetup() {
     setMsg('Optimizing. This takes a few seconds.');
     const out = await runJob('Auto-design', { kind: 'optimize', useBo });
     const M = useResult.getState().M;
-    if (out && M) setMsg(`Done. OTTV ${M.ottv.toFixed(1)} W/m² (−${M.red.toFixed(0)} %), sDA ${M.sDA.toFixed(0)} %, glare DGP ${(M.dgp || 0).toFixed(0)} %.`);
+    if (out && M)
+      setMsg(
+        `Done. OTTV ${M.ottv.toFixed(1)} W/m² (−${M.red.toFixed(0)} %), sDA ${M.sDA.toFixed(0)} %, glare DGP ${(M.dgp || 0).toFixed(0)} %.`,
+      );
   };
   return (
     <Group title="Quick setup" icon={ic(Sparkles)} open id="g-quick">
       <span className="group-label">What do you want to design?</span>
       <div className="type-grid">
         {FACADE_TYPE_CARDS.map(([t, name, sub]) => (
-          <button key={t} type="button" className="type-card" aria-pressed={ftype === t} onClick={() => setFacadeType(t)}>
+          <button
+            key={t}
+            type="button"
+            className="type-card"
+            aria-pressed={ftype === t}
+            onClick={() => setFacadeType(t)}
+          >
             <TypeThumb type={t} />
             <b>{name}</b>
             <small>{sub}</small>
@@ -146,7 +192,12 @@ function QuickSetup() {
         ))}
       </div>
       <Select label="What matters most?" value={goal} options={GOALS} onChange={(v) => change({ goal: v })} />
-      <Select label="Glass" value={glz} options={GLAZING_KEYS.map((k) => [k, GLAZING[k].n] as const)} onChange={(v) => change({ glz: v })} />
+      <Select
+        label="Glass"
+        value={glz}
+        options={GLAZING_KEYS.map((k) => [k, GLAZING[k].n] as const)}
+        onChange={(v) => change({ glz: v })}
+      />
       <div className="field">
         <span className="field-label">Scope</span>
         <PillTabs
@@ -160,10 +211,21 @@ function QuickSetup() {
           onChange={(v) => change({ env360: v === 'all' })}
         />
       </div>
-      <button type="button" className="btn primary block" id="auto-design" title="Runs the optimizer for your chosen goal" onClick={auto}>
+      <button
+        type="button"
+        className="btn primary block"
+        id="auto-design"
+        title="Runs the optimizer for your chosen goal"
+        onClick={auto}
+      >
         <Sparkles size={18} strokeWidth={1.5} /> Auto-design for my goal
       </button>
-      <button type="button" className="btn block" title="Tries every facade type and ranks them" onClick={() => void compareAllTypes().then(() => useUi.getState().set({ section: 'compare' }))}>
+      <button
+        type="button"
+        className="btn block"
+        title="Tries every facade type and ranks them"
+        onClick={() => void compareAllTypes().then(() => useUi.getState().set({ section: 'compare' }))}
+      >
         Compare all 8 types
       </button>
       <p className="note" aria-live="polite">
@@ -205,16 +267,41 @@ function Location() {
           <label className="field-label" htmlFor="lat">
             Latitude
           </label>
-          <input id="lat" className="input" type="number" step="0.01" min={-70} max={70} defaultValue={+S.lat.toFixed(2)} key={'lat' + S.lat} onBlur={(e) => latlon('lat', e.target.value)} />
+          <input
+            id="lat"
+            className="input"
+            type="number"
+            step="0.01"
+            min={-70}
+            max={70}
+            defaultValue={+S.lat.toFixed(2)}
+            key={'lat' + S.lat}
+            onBlur={(e) => latlon('lat', e.target.value)}
+          />
         </div>
         <div className="field">
           <label className="field-label" htmlFor="lon">
             Longitude
           </label>
-          <input id="lon" className="input" type="number" step="0.01" min={-180} max={180} defaultValue={+S.lon.toFixed(2)} key={'lon' + S.lon} onBlur={(e) => latlon('lon', e.target.value)} />
+          <input
+            id="lon"
+            className="input"
+            type="number"
+            step="0.01"
+            min={-180}
+            max={180}
+            defaultValue={+S.lon.toFixed(2)}
+            key={'lon' + S.lon}
+            onBlur={(e) => latlon('lon', e.target.value)}
+          />
         </div>
       </div>
-      <Select label="Quick pick" value={-1} options={[[-1, 'Choose a city…'] as const, ...CITIES.map((c, i) => [i, c[0]] as const)]} onChange={(i) => i >= 0 && setCity(i)} />
+      <Select
+        label="Quick pick"
+        value={-1}
+        options={[[-1, 'Choose a city…'] as const, ...CITIES.map((c, i) => [i, c[0]] as const)]}
+        onChange={(i) => i >= 0 && setCity(i)}
+      />
       <p className="note">
         Nearest climate station: {CITIES[n.i][0]} ({n.km.toFixed(0)} km) · GHI ≈ {CITIES[n.i][3]} kWh/m²/yr
       </p>
@@ -244,7 +331,13 @@ function Location() {
             Clear
           </button>
         )}
-        <input ref={fileRef} type="file" accept=".epw,.txt,text/plain" hidden onChange={(e) => e.target.files?.[0] && void loadEpwFile(e.target.files[0])} />
+        <input
+          ref={fileRef}
+          type="file"
+          accept=".epw,.txt,text/plain"
+          hidden
+          onChange={(e) => e.target.files?.[0] && void loadEpwFile(e.target.files[0])}
+        />
       </div>
       <p className="note">
         {epwNote ||
@@ -261,7 +354,12 @@ function Location() {
         ]}
         onChange={(v) => change({ sfsrc: v })}
       />
-      <Select label="Facade faces" value={S.az} options={ORIENTATION_KEYS.map((k) => [k, ORIENTATIONS[k]] as const)} onChange={(v) => change({ az: v })} />
+      <Select
+        label="Facade faces"
+        value={S.az}
+        options={ORIENTATION_KEYS.map((k) => [k, ORIENTATIONS[k]] as const)}
+        onChange={(v) => change({ az: v })}
+      />
       <Sliders defs={SL.GEOMETRY} />
     </Group>
   );
@@ -299,8 +397,16 @@ function BaseModel() {
           Choose .obj
         </button>
       </div>
-      <input ref={objRef} type="file" accept=".obj,text/plain" hidden onChange={(e) => e.target.files?.[0] && void importObj(e.target.files[0], axis)} />
-      <p className="note">{objNote || 'Convex-hull outline of the projected mesh. For .skp, .ifc or .step, export to .obj first.'}</p>
+      <input
+        ref={objRef}
+        type="file"
+        accept=".obj,text/plain"
+        hidden
+        onChange={(e) => e.target.files?.[0] && void importObj(e.target.files[0], axis)}
+      />
+      <p className="note">
+        {objNote || 'Convex-hull outline of the projected mesh. For .skp, .ifc or .step, export to .obj first.'}
+      </p>
       <span className="group-label">Parametric massing (3D preview and wind/self-shade discounts)</span>
       <Sliders defs={SL.MASSING} />
       <div className="row">
@@ -321,9 +427,10 @@ function BaseModel() {
       </div>
       {massNote && <p className="note">{massNote}</p>}
       <p className="note">
-        Bow and wave curve the mass in Z, taper, setback and shear move the X profile by height, twist rotates it, and chamfer softens the corners.
-        Tapering, setbacks and chamfered corners also feed a wind-load discount in Performance. The flat elevation and the DXF, SVG and OBJ panel
-        layout stay unwarped, because fabrication drawings are the unrolled pattern. Not a substitute for wind-tunnel or CFD testing.
+        Bow and wave curve the mass in Z, taper, setback and shear move the X profile by height, twist rotates it, and
+        chamfer softens the corners. Tapering, setbacks and chamfered corners also feed a wind-load discount in
+        Performance. The flat elevation and the DXF, SVG and OBJ panel layout stay unwarped, because fabrication
+        drawings are the unrolled pattern. Not a substitute for wind-tunnel or CFD testing.
       </p>
       <p className="note">
         Source: Aerodynamic Modifications to the Shape of Buildings, Asian Journal of Civil Engineering.
@@ -352,16 +459,25 @@ function BuildingEnvelope() {
           ? 'Four sides of the same design, rotated 90° apart, evaluated as one perimeter zone. EUI is the energy of the four zones divided by their combined floor area.'
           : 'One facade evaluated against a standard floor plate. Switch to 360° to see the whole building.'}
       </p>
-      <Select label="Glazing library" value={S.glz} options={GLAZING_KEYS.map((k) => [k, GLAZING[k].n] as const)} onChange={(v) => change({ glz: v })} />
+      <Select
+        label="Glazing library"
+        value={S.glz}
+        options={GLAZING_KEYS.map((k) => [k, GLAZING[k].n] as const)}
+        onChange={(v) => change({ glz: v })}
+      />
       {S.glz === 'cus' && <Sliders defs={SL.GLAZING_CUSTOM} />}
       <p className="note">
         U {g.U.toFixed(2)} W/m²K · SHGC {g.S.toFixed(2)} · VLT {g.V.toFixed(2)}.{' '}
-        {S.glz === 'legacy' ? 'Original model constants.' : 'Replaces the fixed glass constants in OTTV, cooling load and daylight.'}
+        {S.glz === 'legacy'
+          ? 'Original model constants.'
+          : 'Replaces the fixed glass constants in OTTV, cooling load and daylight.'}
       </p>
       <span className="group-label">Structure & sub-frame</span>
       <Sliders defs={SL.BAY} />
       <Check label="Show sub-frame in 2D and 3D" checked={S.showFr} onChange={(v) => change({ showFr: v })} />
-      <p className="note">Mullions, transoms, anchors, expansion gaps and dead load appear in Performance. The DXF gets a SUBFRAME layer.</p>
+      <p className="note">
+        Mullions, transoms, anchors, expansion gaps and dead load appear in Performance. The DXF gets a SUBFRAME layer.
+      </p>
     </Group>
   );
 }
@@ -387,9 +503,11 @@ function FacadeTypeGroup() {
   const kplay = useUi((s) => s.kplay);
   const useBo = useMl((s) => s.useBo);
   const kn = useUi((s) => s.notes.kn);
-  const sel = <T extends string | number>(label: string, key: keyof typeof S, opts: readonly (readonly [T, string])[]) => (
-    <Select label={label} value={S[key] as T} options={opts} onChange={(v) => change({ [key]: v })} />
-  );
+  const sel = <T extends string | number>(
+    label: string,
+    key: keyof typeof S,
+    opts: readonly (readonly [T, string])[],
+  ) => <Select label={label} value={S[key] as T} options={opts} onChange={(v) => change({ [key]: v })} />;
   const job = async (label: string, kind: 'kinetic' | 'compareTypes') => {
     record();
     const out = await runJob(label, { kind, useBo });
@@ -401,7 +519,13 @@ function FacadeTypeGroup() {
         <>
           <div className="type-grid">
             {FACADE_TYPE_CARDS.map(([t, name]) => (
-              <button key={t} type="button" className="type-card" aria-pressed={S.ftype === t} onClick={() => setFacadeType(t)}>
+              <button
+                key={t}
+                type="button"
+                className="type-card"
+                aria-pressed={S.ftype === t}
+                onClick={() => setFacadeType(t)}
+              >
                 <b>{name}</b>
               </button>
             ))}
@@ -420,7 +544,11 @@ function FacadeTypeGroup() {
             ['global', 'Global: one angle for every blade'],
             ['cluster', 'Local clusters (k-means): blend with global'],
           ] as const)}
-          <Check label="Adaptive: global angle follows the sun each hour" checked={S.kadapt} onChange={(v) => change({ kadapt: v })} />
+          <Check
+            label="Adaptive: global angle follows the sun each hour"
+            checked={S.kadapt}
+            onChange={(v) => change({ kadapt: v })}
+          />
           <Sliders defs={SL.KINETIC} />
           <div className="row">
             <button type="button" className="btn small" onClick={() => useUi.getState().set({ kplay: !kplay })}>
@@ -429,7 +557,11 @@ function FacadeTypeGroup() {
             <button type="button" className="btn small" onClick={() => void job('Fit kinetic parameters', 'kinetic')}>
               Fit kinetic parameters
             </button>
-            <button type="button" className="btn small" onClick={() => void job('Compare perforated vs kinetic', 'compareTypes')}>
+            <button
+              type="button"
+              className="btn small"
+              onClick={() => void job('Compare perforated vs kinetic', 'compareTypes')}
+            >
               Compare perforated vs kinetic
             </button>
           </div>
@@ -468,7 +600,11 @@ function FacadeTypeGroup() {
             [8, '8 folds'],
           ] as const)}
           <Sliders defs={SL.TYPOLOGY.origami} />
-          <Check label="Sun-adaptive opening (follows the design sun)" checked={S.orAdapt} onChange={(v) => change({ orAdapt: v })} />
+          <Check
+            label="Sun-adaptive opening (follows the design sun)"
+            checked={S.orAdapt}
+            onChange={(v) => change({ orAdapt: v })}
+          />
         </>
       )}
       {S.ftype === 'green' && (
@@ -485,8 +621,8 @@ function FacadeTypeGroup() {
       {S.ftype === 'etfe' && <Sliders defs={SL.TYPOLOGY.etfe} />}
       {!['perf', 'kin'].includes(S.ftype) && (
         <p className="note">
-          New typologies sit on top of the perforated-panel base: motif, material, open area, depth, add-ons and the panel editor stay active and combine with
-          the typology physics.
+          New typologies sit on top of the perforated-panel base: motif, material, open area, depth, add-ons and the
+          panel editor stay active and combine with the typology physics.
         </p>
       )}
       {kn && <p className="note">{kn}</p>}
@@ -497,16 +633,26 @@ function FacadeTypeGroup() {
 function MotifGroup() {
   const S = useDesign((s) => s.params);
   const imgNote = useUi((s) => s.notes.img);
+  const precedent = useUi((s) => s.path === 'precedent');
   const ref = useRef<HTMLInputElement>(null);
   return (
-    <Group title="Motif library" icon={ic(Palette)} id="g-motif">
-      <Select label="Motif" value={S.motif} options={MOTIF_KEYS.map((k) => [k, MOTIFS[k][0]] as const)} onChange={(v) => change({ motif: v })} />
+    <Group title="Motif library" icon={ic(Palette)} id="g-motif" open={precedent || undefined}>
+      <Select
+        label="Motif"
+        value={S.motif}
+        options={MOTIF_KEYS.map((k) => [k, MOTIFS[k][0]] as const)}
+        onChange={(v) => change({ motif: v })}
+      />
       <div className="row">
         <button type="button" className="btn small" onClick={() => ref.current?.click()}>
           Image input
         </button>
         {(S.imgPend || S.img) && (
-          <button type="button" className="btn small primary" onClick={() => void (S.imgPend ? generateFromImage() : rematchImage())}>
+          <button
+            type="button"
+            className="btn small primary"
+            onClick={() => void (S.imgPend ? generateFromImage() : rematchImage())}
+          >
             {S.imgPend ? 'Generate model from image' : 'Re-match to image'}
           </button>
         )}
@@ -516,14 +662,20 @@ function MotifGroup() {
           </button>
         )}
       </div>
-      <input ref={ref} type="file" accept="image/*" hidden onChange={(e) => e.target.files?.[0] && void loadImageFile(e.target.files[0])} />
+      <input
+        ref={ref}
+        type="file"
+        accept="image/*"
+        hidden
+        onChange={(e) => e.target.files?.[0] && void loadImageFile(e.target.files[0])}
+      />
       {imgNote && <p className="note">{imgNote}</p>}
       <SegPreview />
       <Check label="Invert image (dark = open)" checked={S.imginv} onChange={(v) => change({ imginv: v })} />
       <Slider def={SL.SEGK} />
       <p className="note">
-        The photo or sketch is segmented with k-means on pixel brightness, computed in your browser. No external model is used. Each of the k clusters becomes
-        one open-area band, so panel density follows the image zones.
+        The photo or sketch is segmented with k-means on pixel brightness, computed in your browser. No external model
+        is used. Each of the k clusters becomes one open-area band, so panel density follows the image zones.
       </p>
       <Sliders defs={SL.MOTIF} />
     </Group>
@@ -579,21 +731,37 @@ function ContextGroup() {
           Pulls nearby buildings and heights for the current location. Manual blocks A and B stay active.
         </span>
         <div className="row">
-          <button type="button" className="btn small primary" title="Downloads nearby buildings (needs internet access to Overpass)" onClick={() => void fetchOsm(pre)}>
+          <button
+            type="button"
+            className="btn small primary"
+            title="Downloads nearby buildings (needs internet access to Overpass)"
+            onClick={() => void fetchOsm(pre)}
+          >
             Fetch OSM buildings
           </button>
           <button type="button" className="btn small" onClick={clearOsm}>
             Clear
           </button>
         </div>
-        <Select label="Fallback preset (used if the API is offline or blocked)" value={pre} options={OSM_PRESET_NAMES} onChange={setPre} />
+        <Select
+          label="Fallback preset (used if the API is offline or blocked)"
+          value={pre}
+          options={OSM_PRESET_NAMES}
+          onChange={setPre}
+        />
         <button type="button" className="btn small" onClick={() => applyOsmPreset(pre)}>
           Apply preset
         </button>
-        <Check label="Use site context in shading" checked={useOsm} onChange={(v) => (useMl.getState().set({ sur: null }), change({ useOsm: v }))} />
+        <Check
+          label="Use site context in shading"
+          checked={useOsm}
+          onChange={(v) => (useMl.getState().set({ sur: null }), change({ useOsm: v }))}
+        />
         {osmNote && <span className="note">{osmNote}</span>}
       </div>
-      <p className="note">Neighbouring buildings (height 0 = off). They cast shadows in 3D and block direct sun in the solar factor.</p>
+      <p className="note">
+        Neighbouring buildings (height 0 = off). They cast shadows in 3D and block direct sun in the solar factor.
+      </p>
       <Sliders defs={SL.CONTEXT} />
     </Group>
   );
@@ -605,8 +773,8 @@ function PerfModelGroup() {
     <Group title="Detailed performance model" icon={ic(CloudSun)} id="g-perf">
       <Check label="Hourly thermal + daylight simulation" checked={hourly} onChange={(v) => change({ hourly: v })} />
       <p className="note">
-        Runs an 8,760-hour (or 365-day synthetic) single-zone heat balance and hour-by-hour illuminance in a background worker, using the loaded .epw when
-        available. The instant OTTV model stays the default.
+        Runs an 8,760-hour (or 365-day synthetic) single-zone heat balance and hour-by-hour illuminance in a background
+        worker, using the loaded .epw when available. The instant OTTV model stays the default.
       </p>
       <Sliders defs={SL.PERFORMANCE} />
     </Group>
@@ -618,7 +786,12 @@ function MaterialGroup() {
   const mt = MATERIALS[S.mat];
   return (
     <Group title="Material" icon={ic(Palette)} id="g-mat">
-      <Select label="Material" value={S.mat} options={MATERIAL_KEYS.map((k) => [k, MATERIALS[k][0]] as const)} onChange={setMaterial} />
+      <Select
+        label="Material"
+        value={S.mat}
+        options={MATERIAL_KEYS.map((k) => [k, MATERIALS[k][0]] as const)}
+        onChange={setMaterial}
+      />
       <p className="note">
         Emissivity {mt[2]} · conductivity {mt[3]} W/m·K · cost ×{mt[5]}
       </p>
@@ -639,7 +812,10 @@ function MaterialGroup() {
         onChange={(v) => change({ msplitDir: v })}
       />
       <Sliders defs={SL.SPLIT} />
-      <p className="note">Panels take the colour and weight of the material covering their position; the physics blends the two by area share.</p>
+      <p className="note">
+        Panels take the colour and weight of the material covering their position; the physics blends the two by area
+        share.
+      </p>
     </Group>
   );
 }
@@ -655,8 +831,8 @@ function WindGroup() {
       </button>
       {M && (
         <p className="note">
-          {S.wauto ? 'Auto from latitude' : 'Manual'}: wind from {S.wd}° at {S.ws} m/s. Cp {M.Cp.toFixed(2)} ({M.Cp > 0 ? 'windward' : 'leeward / suction'}),
-          through-screen {M.vt.toFixed(1)} m/s.
+          {S.wauto ? 'Auto from latitude' : 'Manual'}: wind from {S.wd}° at {S.ws} m/s. Cp {M.Cp.toFixed(2)} (
+          {M.Cp > 0 ? 'windward' : 'leeward / suction'}), through-screen {M.vt.toFixed(1)} m/s.
         </p>
       )}
       <p className="note">

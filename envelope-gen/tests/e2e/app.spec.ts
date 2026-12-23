@@ -8,7 +8,8 @@ async function enter(page: Page, path = /Manual control/) {
   await expect(page.getByRole('button', { name: 'Design', exact: true })).toBeVisible();
   await expect(page.locator('.kpi-value').first()).toBeVisible();
 }
-const ottv = async (page: Page) => parseFloat((await page.locator('.rail-right .kpi-value').first().textContent()) || 'NaN');
+const ottv = async (page: Page) =>
+  parseFloat((await page.locator('.rail-right .kpi-value').first().textContent()) || 'NaN');
 
 test.beforeEach(async ({ page }) => {
   const errors: string[] = [];
@@ -21,10 +22,36 @@ test.afterEach(async ({ page }) => {
   expect(errors.filter((e) => !/fonts\.(googleapis|gstatic)/.test(e))).toEqual([]);
 });
 
-test('landing shows six start options, precedent is disabled', async ({ page }) => {
+test('landing shows six start options, all enabled', async ({ page }) => {
   await page.goto('/');
   await expect(page.locator('.lg-card')).toHaveCount(6);
-  await expect(page.getByRole('button', { name: /Precedent input/ })).toBeDisabled();
+  for (const c of await page.locator('.lg-card').all()) await expect(c).toBeEnabled();
+});
+
+test('precedent input matches the facade to a reference photo', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('envgen_tour', '1'));
+  await page.goto('/');
+  // A synthetic facade photo: grey wall with a 4×3 grid of dark windows.
+  const b64 = await page.evaluate(() => {
+    const c = document.createElement('canvas');
+    c.width = 160;
+    c.height = 120;
+    const x = c.getContext('2d')!;
+    x.fillStyle = '#b9b2a6';
+    x.fillRect(0, 0, 160, 120);
+    x.fillStyle = '#1d2630';
+    for (let i = 0; i < 4; i++) for (let j = 0; j < 3; j++) x.fillRect(12 + i * 38, 10 + j * 38, 24, 26);
+    return c.toDataURL('image/png').split(',')[1];
+  });
+  const chooser = page.waitForEvent('filechooser');
+  await page.getByRole('button', { name: /Precedent input/ }).click();
+  await (await chooser).setFiles({ name: 'precedent.png', mimeType: 'image/png', buffer: Buffer.from(b64, 'base64') });
+  await expect(page.getByRole('button', { name: 'Design', exact: true })).toBeVisible();
+  await expect(page.locator('#g-motif')).toHaveAttribute('open', '');
+  await expect(page.getByRole('button', { name: 'Re-match to image' })).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator('.jobbar')).toHaveCount(0, { timeout: 30_000 });
+  await expect(page.locator('#g-motif .note').first()).not.toHaveText(/Press Generate model/);
+  await expect(page.getByText(/failed/)).toHaveCount(0);
 });
 
 test('preset and slider change the result', async ({ page }) => {
@@ -72,7 +99,11 @@ test('a running job can be cancelled', async ({ page }) => {
   await page.getByRole('button', { name: 'Run sensitivity analysis' }).click();
   const bar = page.locator('.jobbar');
   await expect(bar).toBeVisible();
-  await expect.poll(async () => parseInt((await bar.locator('.note').textContent()) || '0', 10) || (await bar.textContent())?.length).toBeTruthy();
+  await expect
+    .poll(
+      async () => parseInt((await bar.locator('.note').textContent()) || '0', 10) || (await bar.textContent())?.length,
+    )
+    .toBeTruthy();
   await bar.getByRole('button', { name: 'Cancel' }).click();
   await expect(bar).toBeHidden();
   await expect(page.getByText('Sensitivity analysis cancelled.')).toBeVisible();
@@ -106,10 +137,18 @@ test('exports download with the spec file-name pattern', async ({ page }) => {
     ['PDF vector lines', '.pdf'],
   ] as const) {
     const card = page.locator('.card', { has: page.getByRole('heading', { name: title, exact: true }) });
-    const [dl] = await Promise.all([page.waitForEvent('download'), card.getByRole('button', { name: 'Download' }).click()]);
-    expect(dl.suggestedFilename()).toMatch(new RegExp('^envelope-gen_perforated_jakarta_\\d{4}-\\d{2}-\\d{2}\\' + ext + '$'));
+    const [dl] = await Promise.all([
+      page.waitForEvent('download'),
+      card.getByRole('button', { name: 'Download' }).click(),
+    ]);
+    expect(dl.suggestedFilename()).toMatch(
+      new RegExp('^envelope-gen_perforated_jakarta_\\d{4}-\\d{2}-\\d{2}\\' + ext + '$'),
+    );
   }
-  const [zip] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: /All formats/ }).click()]);
+  const [zip] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByRole('button', { name: /All formats/ }).click(),
+  ]);
   expect(zip.suggestedFilename()).toMatch(/-pack\.zip$/);
 });
 
