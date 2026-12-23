@@ -196,6 +196,7 @@ export function Viewport() {
       streams: cfd.streams,
       arrows: cfd.arrows,
       streams3d: cfd.frame.streams3d,
+      volume: cfd.frame.volume,
       wdx: Math.sin((S.wd - S.az) * (Math.PI / 180)),
       wdy: -Math.cos((S.wd - S.az) * (Math.PI / 180)),
     });

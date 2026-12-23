@@ -33,6 +33,8 @@ export interface CfdFrame {
   section: CfdSlice | null;
   /** v4: last 3D streamlines of this run (3D volume mode) */
   streams3d: { pos: Float32Array; spd: Float32Array } | null;
+  /** v4: last 3D velocity field of this run, for volume particles */
+  volume: import('../core/cfd/sim').FlowVolume | null;
   grid: { nx: number; ny: number; nz: number; dx: number; H: number; Hmax: number };
 }
 interface CfdState extends CfdPrefs {
@@ -149,6 +151,7 @@ function ensureWorker(): Worker {
       plan: m.plan,
       section: m.section,
       streams3d: m.streams3d ?? (s.frame?.key === m.key ? s.frame.streams3d : null),
+      volume: m.volume ?? (s.frame?.key === m.key ? s.frame.volume : null),
       grid: m.grid,
     };
     const patch: Partial<CfdState> = { frame };

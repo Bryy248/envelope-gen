@@ -1,7 +1,7 @@
 // CFD flow layer in the 3D viewport: coloured plan slice, moving particle trails and streamlines (after AeroBIM
 // `draw3D` / `updateStreams`), plus an optional vertical section. Lives in Viewport3D.flow (origin at ground level).
 import * as THREE from 'three';
-import type { CfdSlice } from '../core/cfd/sim';
+import type { CfdSlice, FlowVolume } from '../core/cfd/sim';
 import { clamp } from '../lib/math';
 import { FIELD_INFO, lutFor, type FlowField } from './colormap';
 import type { Viewport3D } from './viewport3d';
@@ -13,6 +13,8 @@ export interface FlowOptions {
   streams: boolean;
   /** v4: arrows on the analysis plane */
   arrows?: boolean;
+  /** v4: 3D velocity field from the solver (3D volume mode), for particles in the volume */
+  volume?: FlowVolume | null;
   /** v4: 3D streamlines from the solver (3D volume mode); they replace the plane streamlines */
   streams3d?: { pos: Float32Array; spd: Float32Array } | null;
   /** wind direction in the plan (unit), to seed streamlines upstream */
@@ -40,6 +42,8 @@ export class FlowLayer {
   private streams3d: THREE.LineSegments;
   private arrows: THREE.LineSegments;
   private last3d: FlowOptions['streams3d'] = null;
+  /** v4: 3D velocity field (3D volume mode); particles move through it instead of along the plane */
+  private vol: FlowVolume | null = null;
   private opt: FlowOptions | null = null;
   range: FlowRange = { lo: 0, hi: 1 };
   private rangeInit = false;
@@ -121,7 +125,9 @@ export class FlowLayer {
     const fieldChanged = this.opt?.field !== opt.field;
     this.plan = plan;
     this.opt = opt;
-    if (geomChanged) this.P = null;
+    const field3 = opt.volume ?? null;
+    if (geomChanged || !!field3 !== !!this.vol) this.P = null;
+    this.vol = field3;
     if (geomChanged || fieldChanged) this.rangeInit = false;
     this.updateRange(this.values(plan, opt.field), plan.solid);
     this.paint(this.texCv, plan, opt, false);
@@ -365,21 +371,58 @@ export class FlowLayer {
     this.arrows.geometry = g;
   }
 
+  /** Trilinear velocity (m/s) in the 3D volume at plan (x, y) and height z; null outside or in a solid cell. */
+  private vel3(x: number, y: number, z: number): [number, number, number] | null {
+    const V = this.vol!,
+      fx = (x - V.x0) / V.dx - 0.5,
+      fy = (y - V.y0) / V.dx - 0.5,
+      fz = z / V.dx + 0.5,
+      i = Math.floor(fx),
+      j = Math.floor(fy),
+      k = Math.floor(fz);
+    if (i < 1 || j < 1 || k < 1 || i >= V.nx - 2 || j >= V.ny - 2 || k >= V.nz - 2) return null;
+    const NL = V.nx * V.ny,
+      ax = fx - i,
+      ay = fy - j,
+      az = fz - k;
+    let u = 0,
+      v = 0,
+      w = 0;
+    for (let c = 0; c < 8; c++) {
+      const di = c & 1,
+        dj = (c >> 1) & 1,
+        dk = c >> 2,
+        q = i + di + V.nx * (j + dj) + NL * (k + dk);
+      if (V.solid[q]) return null;
+      const wt = (di ? ax : 1 - ax) * (dj ? ay : 1 - ay) * (dk ? az : 1 - az);
+      u += V.q[q * 3] * wt;
+      v += V.q[q * 3 + 1] * wt;
+      w += V.q[q * 3 + 2] * wt;
+    }
+    return [u * V.scale, v * V.scale, w * V.scale];
+  }
+
+  /** New particle: on the analysis plane, or anywhere in the volume up to about 1.35 × the building (AeroBIM spawn3). */
   private spawn(i: number): void {
     const s = this.plan!,
       P = this.P!,
+      V = this.vol,
       L = s.w * s.dx;
     let x = 0,
       y = 0,
+      z = s.z + 0.12,
       t = 0;
+    const top = V ? Math.min((V.nz - 2) * V.dx * 0.8, Math.max(V.hmax * 1.35, s.z * 2.5)) : 0;
     do {
       x = s.x0 + L * (0.01 + Math.random() * 0.98);
       y = s.y0 + L * (0.01 + Math.random() * 0.98);
-    } while (!this.vel(x, y) && ++t < 12);
+      if (V) z = V.dx * 0.6 + Math.random() * Math.max(top - V.dx * 0.6, V.dx);
+    } while (!(V ? this.vel3(x, y, z) : this.vel(x, y)) && ++t < 12);
     for (let j = 0; j < TL; j++) {
-      const o = (i * TL + j) * 2;
+      const o = (i * TL + j) * 3;
       P.hist[o] = x;
       P.hist[o + 1] = y;
+      P.hist[o + 2] = z;
     }
     P.age[i] = 0;
     P.life[i] = 70 + Math.random() * 150;
@@ -387,12 +430,14 @@ export class FlowLayer {
 
   private stepParticles(): void {
     const s = this.plan!,
-      opt = this.opt!;
-    const n = 1500;
+      opt = this.opt!,
+      V = this.vol;
+    // more particles when they fill a volume instead of one plane
+    const n = V ? 2600 : 1500;
     if (!this.P || this.P.n !== n) {
       this.P = {
         n,
-        hist: new Float32Array(n * TL * 2),
+        hist: new Float32Array(n * TL * 3),
         age: new Float32Array(n),
         life: new Float32Array(n),
         head: 0,
@@ -414,34 +459,42 @@ export class FlowLayer {
       k = L / 250 / Math.max(this.vref, 1e-3),
       lut = lutFor('speed', opt.cvd),
       h0 = P.head,
-      h1 = (h0 + 1) % TL,
-      z = s.z + 0.12;
+      h1 = (h0 + 1) % TL;
     let q = 0;
     for (let i = 0; i < n; i++) {
-      const b = i * TL * 2,
-        o = b + h0 * 2,
+      const b = i * TL * 3,
+        o = b + h0 * 3,
         x = P.hist[o],
-        y = P.hist[o + 1];
+        y = P.hist[o + 1],
+        z = P.hist[o + 2];
       P.age[i]++;
-      const v = this.vel(x, y);
+      const v3 = V ? this.vel3(x, y, z) : null,
+        v2 = V ? null : this.vel(x, y);
       let sp = 0;
-      if (!v || P.age[i] > P.life[i]) this.spawn(i);
-      else {
-        P.hist[b + h1 * 2] = x + v[0] * k;
-        P.hist[b + h1 * 2 + 1] = y + v[1] * k;
-        sp = Math.hypot(v[0], v[1]);
+      if ((!v3 && !v2) || P.age[i] > P.life[i]) this.spawn(i);
+      else if (v3) {
+        P.hist[b + h1 * 3] = x + v3[0] * k;
+        P.hist[b + h1 * 3 + 1] = y + v3[1] * k;
+        P.hist[b + h1 * 3 + 2] = Math.max(V!.dx * 0.55, z + v3[2] * k);
+        sp = Math.hypot(v3[0], v3[1], v3[2]);
+      } else {
+        P.hist[b + h1 * 3] = x + v2![0] * k;
+        P.hist[b + h1 * 3 + 1] = y + v2![1] * k;
+        P.hist[b + h1 * 3 + 2] = z;
+        sp = Math.hypot(v2![0], v2![1]);
       }
       const [r, g, bl] = opt.field === 'speed' ? this.colour(sp, lut) : [0.9, 0.95, 1];
       for (let j = 0; j < TL - 1; j++) {
-        const a = b + ((h1 + 1 + j) % TL) * 2,
-          c = b + ((h1 + 2 + j) % TL) * 2,
+        const a = b + ((h1 + 1 + j) % TL) * 3,
+          c = b + ((h1 + 2 + j) % TL) * 3,
           f0 = j / (TL - 1),
           f1 = (j + 1) / (TL - 1);
+        // plan (x, y, height) → viewport (x, height, y)
         P.pos[q] = P.hist[a];
-        P.pos[q + 1] = z;
+        P.pos[q + 1] = P.hist[a + 2];
         P.pos[q + 2] = P.hist[a + 1];
         P.pos[q + 3] = P.hist[c];
-        P.pos[q + 4] = z;
+        P.pos[q + 4] = P.hist[c + 2];
         P.pos[q + 5] = P.hist[c + 1];
         P.col[q] = r * f0;
         P.col[q + 1] = g * f0;
@@ -474,6 +527,8 @@ export class FlowLayer {
     this.planMesh.visible = this.secMesh.visible = this.trails.visible = this.streams.visible = false;
     this.streams3d.visible = this.arrows.visible = false;
     this.last3d = null;
+    this.vol = null;
+    this.P = null;
     this.v.render();
   }
 

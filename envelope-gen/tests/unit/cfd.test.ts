@@ -144,3 +144,29 @@ describe('3D streamlines (v4 §1)', () => {
     expect(new CfdSim(base()).streams3d()).toBeNull();
   }, 60_000);
 });
+
+describe('3D field for volume particles (v4)', () => {
+  it('quantises the velocity to 8 bits within one step of the largest speed', () => {
+    const s = new CfdSim(
+      base({
+        mode: '3d',
+        n: 48,
+        L: 64,
+        boxes: [[-8, 8, -4, 4, 12]],
+        bld: { x0: -8, x1: 8, yFront: 4, yBack: -4, h: 12, oavg: 0.4, windMit: 0 },
+      }),
+    );
+    s.run(300);
+    const v = s.volume()!;
+    expect(v.q.length).toBe(v.nx * v.ny * v.nz * 3);
+    expect(v.hmax).toBe(12);
+    // the wind is mostly along −y here: above the roof the flow is strong, inside the block it is zero
+    const cell = (x: number, y: number, z: number) =>
+      Math.floor((x - v.x0) / v.dx) + v.nx * Math.floor((y - v.y0) / v.dx) + v.nx * v.ny * Math.floor(z / v.dx + 0.5);
+    const up = cell(0, 20, 18);
+    expect(v.q[up * 3 + 1] * v.scale).toBeLessThan(-1);
+    expect(v.solid[cell(0, 0, 5)]).toBe(1);
+    expect(v.q.reduce((m, x) => Math.max(m, Math.abs(x)), 0)).toBe(127);
+    expect(new CfdSim(base()).volume()).toBeNull();
+  }, 60_000);
+});

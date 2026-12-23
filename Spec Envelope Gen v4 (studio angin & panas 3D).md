@@ -103,7 +103,7 @@ Grup **Wind** mendapat pilihan **"Wind source"**:
 | --- | --- | --- |
 | 1 | Sumber angin (§2): `wsrc`, muson per bulan, EPW per bulan/jam, mawar angin, catatan sumber · **selesai Dec 23** | Golden tetap lolos; tes unit per sumber |
 | 2 | Studio 3D (§1): tampilan penuh, kamera fit + preset, kompas, judul, HUD, legenda, baris waktu + Play day · **selesai Dec 23** | e2e: buka studio, solver jalan, ganti jam |
-| 3 | Garis arus dan partikel 3D di volume, panah, tab Plan dan Section dengan tooltip · **selesai Dec 23** (garis arus 3D dihitung di worker `CfdSim.streams3d()`; partikel 3D di volume ditunda karena butuh seluruh medan 3D di main thread, sedangkan partikel tetap di bidang analisis) | Tes unit integrasi garis arus; e2e tab |
+| 3 | Garis arus dan partikel 3D di volume, panah, tab Plan dan Section dengan tooltip · **selesai Dec 23** (garis arus 3D dihitung di worker `CfdSim.streams3d()`; partikel 3D di volume menyusul di hari yang sama: worker mengirim medan 3D 8-bit `CfdSim.volume()` bersama garis arus, dan partikel di-spawn sampai sekitar 1,35 × tinggi bangunan) | Tes unit integrasi garis arus; e2e tab |
 | 4 | Sun path (diagram stereografik + lama penyinaran 3D) dan simpan gambar/video · **selesai Dec 23** (simpan gambar PNG dengan judul kondisi; rekam video WebM belum dibuat, opsional) | Tes unit lama penyinaran (kotak di ekuator) |
 
 ## Keputusan (23 Des 2026, disetujui user)

@@ -25,6 +25,8 @@ export type CfdMessage =
       section: CfdSlice | null;
       /** v4: 3D streamlines (3D volume mode), about once a second; null = keep the previous ones */
       streams3d: { pos: Float32Array; spd: Float32Array } | null;
+      /** v4: 3D velocity field for volume particles, sent with the streamlines; null = keep the previous one */
+      volume: import('../core/cfd/sim').FlowVolume | null;
       kpi: import('../core/cfd/sim').CfdKpi | null;
       grid: { nx: number; ny: number; nz: number; dx: number; H: number; Hmax: number };
     }
@@ -57,6 +59,7 @@ function post(withKpi: boolean): void {
     G = sim.G,
     now = performance.now(),
     s3 = G.d3 && (withKpi || now - lastStreams3d > 1000) ? sim.streams3d() : null;
+  const vol = s3 ? sim.volume() : null;
   if (s3) lastStreams3d = now;
   const msg: CfdMessage = {
     type: 'frame',
@@ -68,6 +71,7 @@ function post(withKpi: boolean): void {
     plan,
     section,
     streams3d: s3,
+    volume: vol,
     kpi: withKpi ? sim.kpi() : null,
     grid: { nx: G.nx, ny: G.ny, nz: G.nz, dx: G.dx, H: G.H, Hmax: G.Hmax },
   };
@@ -75,6 +79,7 @@ function post(withKpi: boolean): void {
     ...buffers(plan),
     ...buffers(section),
     ...(s3 ? [s3.pos.buffer, s3.spd.buffer] : []),
+    ...(vol ? [vol.q.buffer, vol.solid.buffer] : []),
   ]);
 }
 

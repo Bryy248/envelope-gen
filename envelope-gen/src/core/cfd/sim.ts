@@ -66,6 +66,25 @@ export interface FacadeCp {
   d3: boolean;
 }
 
+/**
+ * v4: the 3D velocity field for particles in the page, 8 bits per component. Cell (i, j, k) is at plan
+ * x0 + (i + .5)·dx, y0 + (j + .5)·dx and height (k − .5)·dx (layer 0 is the ground); m/s = q · scale.
+ */
+export interface FlowVolume {
+  nx: number;
+  ny: number;
+  nz: number;
+  dx: number;
+  x0: number;
+  y0: number;
+  /** building height (m), for spawning particles up to about 1.35 × it */
+  hmax: number;
+  /** interleaved u, v, w per cell */
+  q: Int8Array;
+  scale: number;
+  solid: Uint8Array;
+}
+
 export const STEADY_RESIDUAL = 4e-3;
 export const MIN_STEPS = 1500;
 /** stop anyway after this many steps; the result is then the time average (the wake keeps shedding vortices) */
@@ -311,6 +330,28 @@ export class CfdSim {
         }
       }
     return { pos: Float32Array.from(pos), spd: Float32Array.from(spd) };
+  }
+
+  /** v4: the whole 3D velocity field, quantised to 8 bits (3D volume mode only). */
+  volume(): FlowVolume | null {
+    const G = this.G;
+    if (!G.d3) return null;
+    const F = this.F(),
+      vs = this.velScale,
+      N = G.N;
+    let mx = 1e-6;
+    for (let c = 0; c < N; c++)
+      if (!G.solid[c]) mx = Math.max(mx, Math.abs(F.ux[c]), Math.abs(F.uy[c]), Math.abs(F.uz[c]));
+    const scale = (mx * vs) / 127,
+      k = 127 / mx,
+      q = new Int8Array(N * 3);
+    for (let c = 0; c < N; c++) {
+      if (G.solid[c]) continue;
+      q[c * 3] = Math.round(F.ux[c] * k);
+      q[c * 3 + 1] = Math.round(F.uy[c] * k);
+      q[c * 3 + 2] = Math.round(F.uz[c] * k);
+    }
+    return { nx: G.nx, ny: G.ny, nz: G.nz, dx: G.dx, x0: G.x0, y0: G.y0, hmax: G.Hmax, q, scale, solid: G.solid.slice() };
   }
 
   /** Vertical slice (3D only): axis 'x' runs along the facade at plan y = offset; 'y' runs across it at x = offset. */
