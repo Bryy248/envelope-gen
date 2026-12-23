@@ -876,6 +876,13 @@ export class Viewport3D {
     }
   }
 
+  /** PNG of the current view (the drawing buffer is read right after rendering). */
+  snapshot(): string | null {
+    if (this.dead) return null;
+    this.render();
+    return this.r.domElement.toDataURL('image/png');
+  }
+
   resize(): void {
     if (this.dead) return;
     const W0 = this.el.clientWidth || 600,

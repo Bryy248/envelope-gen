@@ -36,10 +36,24 @@ const LIGHT: Palette = {
   display: DARK.display,
 };
 
+let forced: 'light' | 'dark' | null = null;
+/** Draw with a fixed palette regardless of the screen (reports are always printed light). */
+export function withPalette<R>(scheme: 'light' | 'dark', f: () => R): R {
+  const prev = forced;
+  forced = scheme;
+  try {
+    return f();
+  } finally {
+    forced = prev;
+  }
+}
+
 /** Read at draw time, so every canvas picks the palette of the current scheme. */
 export const T: Palette = new Proxy(DARK, {
   get: (_t, k: string) =>
-    (typeof document !== 'undefined' && renderedScheme() === 'light' ? LIGHT : DARK)[k as keyof Palette],
+    ((forced ?? (typeof document !== 'undefined' ? renderedScheme() : 'dark')) === 'light' ? LIGHT : DARK)[
+      k as keyof Palette
+    ],
 });
 
 /** Sequential palette for ML charts (legacy `mlSeq`). */

@@ -2,6 +2,8 @@
 
 Dec 22, 2026 · @Brian Chang
 
+> **Catatan (Dec 23, 2026):** porting v1 selesai. Perubahan lanjutan (precedent berbasis bentuk, perbaiki metrik gagal, hapus Cities, visualisasi angin dan panas) diatur di `Spec Envelope Gen v2 (fitur lanjutan).md`.
+
 ## Ringkasan
 
 Envelope Gen (saat ini file tunggal `Envelope G Alpha – Building Envelope & Facade Studio.html`, ±360 KB, 2.160 baris) dipindahkan ke aplikasi **React + TypeScript** yang berjalan **sepenuhnya di browser**, dengan **semua fitur** versi HTML dan tanpa backend. Semua fitur yang di deck disebut “Pro” langsung tersedia; tidak ada paywall atau feature flag.

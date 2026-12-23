@@ -308,3 +308,29 @@ test('theme follows the system and the toggle pins the opposite until switched b
   expect(await bg()).toBe('rgb(15, 26, 46)');
   await ctx.close();
 });
+
+test('client report downloads as PDF (embedded font, several pages) and PNG', async ({ page }) => {
+  await enter(page);
+  await page.getByRole('button', { name: 'Performance', exact: true }).click();
+  const fs = await import('node:fs');
+  const [pdf] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByRole('button', { name: 'PDF report' }).click(),
+  ]);
+  expect(pdf.suggestedFilename()).toMatch(/-report-with-ground-truth\.pdf$/);
+  const bytes = fs.readFileSync((await pdf.path())!);
+  expect(bytes.subarray(0, 5).toString()).toBe('%PDF-');
+  const text = bytes.toString('latin1');
+  expect(text).toMatch(/\/FontFile2/);
+  expect((text.match(/\/Type \/Page\b/g) ?? []).length).toBeGreaterThanOrEqual(5);
+  await expect(page.getByText(/Downloaded the PDF report \(\d+ pages\)/)).toBeVisible();
+  await page.getByLabel('Include Ground truth (formulas, values and model checks)').uncheck();
+  const [png] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByRole('button', { name: 'PNG report' }).click(),
+  ]);
+  expect(png.suggestedFilename()).toMatch(/-report\.png$/);
+  const head = fs.readFileSync((await png.path())!).subarray(0, 24);
+  expect(head.subarray(1, 4).toString()).toBe('PNG');
+  expect(head.readUInt32BE(16)).toBe(1240);
+});

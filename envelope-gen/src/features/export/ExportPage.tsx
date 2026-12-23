@@ -1,3 +1,4 @@
+import { ReportCard } from '../report/ReportCard';
 import {
   Copy,
   Download,
@@ -70,6 +71,9 @@ export default function ExportPage() {
         (massing does not warp it), as fabrication drawings need. Native .skp, .rfa, GDL and .3dm are proprietary binary
         formats: use DXF or OBJ (Rhino, SketchUp, Revit, Archicad, Blender) or the JSON file for Grasshopper.
       </p>
+      <div style={{ marginBottom: 16 }}>
+        <ReportCard />
+      </div>
       <div className="row" style={{ marginBottom: 16 }}>
         <button type="button" className="btn primary" onClick={() => void doExport('all')}>
           <Package size={18} strokeWidth={1.5} /> All formats (.zip)

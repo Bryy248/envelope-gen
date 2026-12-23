@@ -2,6 +2,7 @@ import { Compass } from 'lucide-react';
 import { useMemo, useState, type ReactNode } from 'react';
 import { Card, DeltaChip, KpiCard, PillTabs, Status, Tabs, type Level } from '../../components/ui';
 import { GroundTruthPanel } from './GroundTruthPanel';
+import { ReportCard } from '../report/ReportCard';
 import { OttvTrend } from '../design/OttvTrend';
 import { CITIES, MATERIALS, ORIENTATIONS } from '../../core/data/tables';
 import { nearest } from '../../core/climate/irradiance';
@@ -146,6 +147,7 @@ export default function PerformancePage() {
   return (
     <div className="page">
       <h1 className="page-title">Performance</h1>
+      <ReportCard />
       <Tabs
         label="Performance views"
         idBase="perf-tabs"
