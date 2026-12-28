@@ -584,6 +584,68 @@ test('the hourly model can be split per floor', async ({ page }) => {
   expect(await card.locator('tbody tr').count()).toBeGreaterThanOrEqual(3);
 });
 
+test('applying the Bayesian best design says what changed and changes the facade', async ({ page }) => {
+  await enter(page);
+  const before = await ottv(page);
+  await page.getByRole('button', { name: 'Insights', exact: true }).click();
+  await page.getByRole('button', { name: /2 · Bayesian/ }).click();
+  await page.getByRole('button', { name: 'Run Bayesian optimisation' }).click();
+  await expect(page.locator('.jobbar')).toBeHidden({ timeout: 120_000 });
+  await page.getByRole('button', { name: 'Apply best design' }).click();
+  await expect(page.locator('.toast').last()).toContainText(/Bayesian best design applied: .+ → /);
+  await expect(page.getByRole('button', { name: 'Best design applied' })).toBeDisabled();
+  await page.getByRole('button', { name: 'Design', exact: true }).click();
+  await expect.poll(() => ottv(page)).not.toBe(before);
+});
+
+test('Pareto, climate and variant results apply to the facade with a message', async ({ page }) => {
+  await enter(page);
+  await page.getByRole('button', { name: 'Insights', exact: true }).click();
+  const toast = page.locator('.toast').last();
+  await page.getByRole('button', { name: /4 · Pareto/ }).click();
+  await page.getByRole('button', { name: 'Run NSGA-II' }).click();
+  await expect(page.locator('.jobbar')).toBeHidden({ timeout: 180_000 });
+  await page.getByRole('button', { name: 'Apply best for these weights' }).click();
+  await expect(toast).toContainText(/Pareto design applied: .+ → |already matches/);
+  // applying the same design twice says so instead of silently doing nothing
+  await page.getByRole('button', { name: 'Apply best for these weights' }).click();
+  await expect(toast).toContainText('already matches this result');
+  await page.getByRole('button', { name: /5 · Climate/ }).click();
+  await page.getByRole('button', { name: 'Find similar climates' }).click();
+  await expect(page.locator('.jobbar')).toBeHidden({ timeout: 120_000 });
+  await page.getByRole('button', { name: 'Apply suggestion' }).click();
+  await expect(toast).toContainText(/Climate suggestion (applied|: your design already matches)/);
+  // a sensitivity sample on the variant map applies the parameters it varied
+  await page.getByRole('button', { name: /1 · Sensitivity/ }).click();
+  await page.getByRole('button', { name: 'Run sensitivity analysis' }).click();
+  await expect(page.locator('.jobbar')).toBeHidden({ timeout: 180_000 });
+  await page.getByRole('button', { name: /3 · Variants/ }).click();
+  await page.getByRole('button', { name: 'Analyse saved variants' }).click();
+  const cv = page.getByRole('img', { name: /Variants projected/ });
+  // find a drawn point: the first strongly coloured pixel on the map (axes and text are grey)
+  const pt = await cv.evaluate((el) => {
+    const c = el as HTMLCanvasElement,
+      d = c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data,
+      k = c.width / c.clientWidth;
+    for (let i = 0; i < d.length; i += 4) {
+      const mx = Math.max(d[i], d[i + 1], d[i + 2]),
+        mn = Math.min(d[i], d[i + 1], d[i + 2]);
+      if (mx - mn > 90 && d[i + 3] > 200) {
+        const p = i / 4;
+        return { x: (p % c.width) / k, y: Math.floor(p / c.width) / k + 2 };
+      }
+    }
+    return null;
+  });
+  expect(pt).not.toBeNull();
+  const box = (await cv.boundingBox())!;
+  await page.mouse.move(box.x + pt!.x, box.y + pt!.y);
+  await expect(page.locator('.tip')).toContainText('Click to apply');
+  await page.mouse.down();
+  await page.mouse.up();
+  await expect(toast).toContainText(/sample \d+ applied: .+ → /);
+});
+
 test('insights explain each analysis in plain language instead of listing the methods', async ({ page }) => {
   await enter(page);
   await page.getByRole('button', { name: 'Insights', exact: true }).click();
@@ -599,7 +661,7 @@ test('savings in rupiah has a single PLN tariff field that also drives the detai
   await enter(page);
   await page.getByRole('button', { name: 'Savings', exact: true }).click();
   await page.getByRole('button', { name: 'Rupiah (PLN)' }).click();
-  const tariff = page.getByLabel(/PLN tariff/);
+  const tariff = page.getByRole('spinbutton', { name: /PLN tariff/ });
   await expect(tariff).toHaveCount(1);
   await tariff.fill('2000');
   await tariff.blur();

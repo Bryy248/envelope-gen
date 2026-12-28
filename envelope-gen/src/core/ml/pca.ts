@@ -53,6 +53,10 @@ export interface PcaItem {
   P: Partial<DesignParams> & Record<string, unknown>;
   m: Partial<EvalSummary> & Record<string, unknown>;
   name: string;
+  /** library index of a saved variant */
+  lib?: number;
+  /** the parameters a DOE sample changed (applied on click instead of the whole snapshot) */
+  patch?: Record<string, number>;
 }
 
 /** Library variants, plus DOE samples as virtual variants when asked (or too few). Legacy `pcaItems`. */
@@ -62,13 +66,19 @@ export function pcaItems(
   includeDoe: boolean,
   S: DesignParams,
 ): PcaItem[] {
-  const items: PcaItem[] = variants.map((v) => ({ P: v.P as PcaItem['P'], m: v.M as PcaItem['m'], name: v.name }));
+  const items: PcaItem[] = variants.map((v, i) => ({
+    P: v.P as PcaItem['P'],
+    m: v.M as PcaItem['m'],
+    name: v.name,
+    lib: i,
+  }));
   if (includeDoe || items.length < 4)
     doe.forEach((r, i) =>
       items.push({
         P: { ...S, ...r.p, epw: null, img: null } as PcaItem['P'],
         m: r.m as unknown as PcaItem['m'],
         name: 'sample ' + (i + 1),
+        patch: r.p as Record<string, number>,
       }),
     );
   return items;

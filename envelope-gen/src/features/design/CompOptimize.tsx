@@ -1,7 +1,7 @@
 // v3 §2: "Optimize components for performance" (sizes only, buildable limits) and the comparison with the photo's original.
 import { RotateCcw, Sparkles, Square, Wand2 } from 'lucide-react';
 import { useMemo, useState } from 'react';
-import { Check, Dialog, Select } from '../../components/ui';
+import { Check, Dialog, Select, Stepper } from '../../components/ui';
 import {
   COMP_GOALS,
   DEFAULT_LIMITS,
@@ -192,57 +192,48 @@ export function CompOptimize() {
           </p>
           <div className="cols-3">
             <Select label="Goal" value={goal} options={COMP_GOALS} onChange={setGoal} />
-            <label className="fix-rounds">
-              Max depth (m)
-              <input
-                type="number"
-                min={0.2}
-                max={3}
-                step={0.1}
-                value={limits.maxDepth}
-                disabled={running}
-                onChange={(e) => setLimits({ ...limits, maxDepth: Math.min(3, Math.max(0.2, +e.target.value || 1.2)) })}
-              />
-            </label>
-            <label className="fix-rounds">
-              Round limit
-              <input
-                type="number"
-                min={1}
-                max={15}
-                value={rounds}
-                disabled={running}
-                onChange={(e) => setRounds(Math.min(15, Math.max(1, Math.round(+e.target.value || 1))))}
-              />
-            </label>
-            <label className="fix-rounds">
-              Min fin spacing (m)
-              <input
-                type="number"
-                min={0.2}
-                max={3}
-                step={0.1}
-                value={limits.minSpacing}
-                disabled={running}
-                onChange={(e) =>
-                  setLimits({ ...limits, minSpacing: Math.min(3, Math.max(0.2, +e.target.value || 0.6)) })
-                }
-              />
-            </label>
-            <label className="fix-rounds">
-              Min louver pitch (m)
-              <input
-                type="number"
-                min={0.03}
-                max={0.4}
-                step={0.01}
-                value={limits.minPitch}
-                disabled={running}
-                onChange={(e) =>
-                  setLimits({ ...limits, minPitch: Math.min(0.4, Math.max(0.03, +e.target.value || 0.06)) })
-                }
-              />
-            </label>
+            <Stepper
+              label="Max depth"
+              unit="m"
+              value={limits.maxDepth}
+              min={0.2}
+              max={3}
+              step={0.1}
+              disabled={running}
+              inline
+              onChange={(v) => setLimits({ ...limits, maxDepth: v ?? 1.2 })}
+            />
+            <Stepper
+              label="Round limit"
+              value={rounds}
+              min={1}
+              max={15}
+              disabled={running}
+              inline
+              onChange={(v) => setRounds(v ?? 1)}
+            />
+            <Stepper
+              label="Min fin spacing"
+              unit="m"
+              value={limits.minSpacing}
+              min={0.2}
+              max={3}
+              step={0.1}
+              disabled={running}
+              inline
+              onChange={(v) => setLimits({ ...limits, minSpacing: v ?? 0.6 })}
+            />
+            <Stepper
+              label="Min louver pitch"
+              unit="m"
+              value={limits.minPitch}
+              min={0.03}
+              max={0.4}
+              step={0.01}
+              disabled={running}
+              inline
+              onChange={(v) => setLimits({ ...limits, minPitch: v ?? 0.06 })}
+            />
           </div>
           <Check label="Don't make other passing metrics fail" checked={protect} onChange={setProtect} />
           <Chart goal={goal} points={points} />

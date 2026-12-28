@@ -6,7 +6,7 @@ import { download } from '../../lib/storage';
 import { exportBase } from '../../state/actions';
 import { savingsInputs, useSavings } from '../../state/savings';
 import { CumulativeChart, PairBars } from './SavingsCharts';
-import { Card, PillTabs } from '../../components/ui';
+import { Card, PillTabs, Stepper } from '../../components/ui';
 import { capexRows, delta, perfRows } from '../../core/export/tables';
 import { ASSUMPTIONS } from '../../core/physics/ottv';
 import { doExport } from '../../state/actions';
@@ -40,18 +40,13 @@ export default function SavingsPage() {
   const kwh = sv.rows.find((r) => r.key === 'energy')!,
     co2 = sv.rows.find((r) => r.key === 'co2')!;
   const num = (label: string, value: number, step: number, onChange: (v: number) => void, unit = '') => (
-    <label className="whatif">
-      {label}
-      <span>
-        <input
-          type="number"
-          step={step}
-          value={value}
-          onChange={(e) => Number.isFinite(+e.target.value) && onChange(+e.target.value)}
-        />
-        {unit}
-      </span>
-    </label>
+    <Stepper
+      label={label}
+      value={value}
+      step={step}
+      unit={unit || undefined}
+      onChange={(v) => v != null && onChange(v)}
+    />
   );
   return (
     <div className="page">

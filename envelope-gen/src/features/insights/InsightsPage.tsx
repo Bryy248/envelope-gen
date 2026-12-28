@@ -1,10 +1,10 @@
-import { useState } from 'react';
-import { Card, Check, PillTabs, Select } from '../../components/ui';
+import { useRef, useState } from 'react';
+import { Card, Check, PillTabs, Select, Stepper } from '../../components/ui';
 import { frame, useChart } from '../../components/useChart';
 import { CITIES, MOTIFS } from '../../core/data/tables';
 import { gmmLabelsToK, gmmRun } from '../../core/ml/gmm';
 import { gpPred } from '../../core/ml/gp';
-import { MET, mlParams, ctxSig, type MetricKey } from '../../core/ml/doe';
+import { MET, mlParams, ctxSig, TYML, type MetricKey } from '../../core/ml/doe';
 import { nsBest } from '../../core/ml/nsga2';
 import { pcaItems, pcaRun } from '../../core/ml/pca';
 import { calFitNumbers, mlCorr, mlStdReg, parseCalibration } from '../../core/ml/regression';
@@ -13,9 +13,58 @@ import { analyzeImage, segmentImage } from '../../core/image/match';
 import { clamp, mean, mulberry32 } from '../../lib/math';
 import { CLUSTER, divCol, seqCol, T } from '../../render/theme';
 import { thumbUrl } from '../../render/thumb';
-import { change, record, rematchImage } from '../../state/actions';
+import { change, openVariant, record, rematchImage } from '../../state/actions';
 import { engine, runJob } from '../../state/engine';
 import { useDesign, useLibrary, useMl, useResult, useUi } from '../../state/stores';
+import type { DesignParams } from '../../core/types';
+
+/** Labels and ranges of every parameter an analysis can write (both base types plus the typology keys). */
+const PARAM_INFO: Record<string, { label: string; span: number }> = Object.fromEntries(
+  [
+    ...mlParams({ ftype: 'perf' } as DesignParams),
+    ...mlParams({ ftype: 'kin' } as DesignParams),
+    ...Object.values(TYML).flat(),
+  ].map(([k, lo, hi, l]) => [k, { label: l || k, span: hi - lo }]),
+);
+PARAM_INFO.motif = { label: 'Motif', span: 0 };
+
+const fmtParam = (k: string, v: unknown) =>
+  k === 'motif'
+    ? (MOTIFS[v as keyof typeof MOTIFS]?.[0] ?? String(v))
+    : typeof v === 'number'
+      ? String(+v.toFixed((PARAM_INFO[k]?.span ?? 100) <= 20 ? 1 : 0))
+      : String(v);
+
+/** Keys of `patch` that differ from the current design (numbers within 0.5 % of their range count as equal). */
+export function changedKeys(patch: Record<string, unknown>): string[] {
+  const S = useDesign.getState().params as unknown as Record<string, unknown>;
+  return Object.keys(patch).filter((k) => {
+    const a = patch[k],
+      b = S[k];
+    if (typeof a === 'number' && typeof b === 'number')
+      return Math.abs(a - b) > 0.005 * (PARAM_INFO[k]?.span || Math.max(1, Math.abs(b)));
+    return a !== b;
+  });
+}
+
+/**
+ * Put an analysis result on the facade and say what changed, in a toast that stays visible on the Design page.
+ * Returns the message, or null when the design already matches (nothing is recorded in the undo history then).
+ */
+export function applyFromInsights(source: string, patch: Record<string, unknown>): string | null {
+  const keys = changedKeys(patch);
+  if (!keys.length) {
+    useUi.getState().toast(`${source}: your design already matches this result, so nothing changed.`, 'warn');
+    return null;
+  }
+  const S = useDesign.getState().params as unknown as Record<string, unknown>,
+    parts = keys.map((k) => `${PARAM_INFO[k]?.label ?? k} ${fmtParam(k, S[k])} → ${fmtParam(k, patch[k])}`),
+    what = parts.slice(0, 4).join(', ') + (parts.length > 4 ? ` and ${parts.length - 4} more` : ''),
+    msg = `${source} applied: ${what}. Undo reverts it.`;
+  change(patch as Partial<DesignParams>);
+  useUi.getState().toast(msg);
+  return msg;
+}
 
 /** Plain-language explanation per analysis: what it is for, when to use it and how to read it (v3 text pass). */
 const ABOUT: readonly { what: string; when: string; read: string }[] = [
@@ -104,18 +153,18 @@ export default function InsightsPage() {
       {simple && <p className="note">Simple mode shows the 3 most useful analyses. Switch to Advanced to see all 8.</p>}
       <div className="row" style={{ margin: '12px 0 16px' }}>
         <PillTabs label="Analyses" items={items} value={tab} onChange={(t) => useMl.getState().set({ tab: t })} />
-        <label className="check" style={{ marginLeft: 'auto' }}>
-          Random seed
-          <input
-            className="input"
-            style={{ width: 110 }}
-            type="number"
+        <div style={{ marginLeft: 'auto' }}>
+          <Stepper
+            inline
+            label="Random seed"
+            value={seed ?? null}
+            allowEmpty
+            min={0}
             placeholder="random"
-            value={seed ?? ''}
-            onChange={(e) => useMl.getState().set({ seed: e.target.value === '' ? null : Math.floor(+e.target.value) })}
             title="Leave empty for a new random run each time. The same seed reproduces the same result."
+            onChange={(v) => useMl.getState().set({ seed: v == null ? null : Math.floor(v) })}
           />
-        </label>
+        </div>
       </div>
       <AboutTab tab={tab} />
       {tab === 0 && <Sensitivity />}
@@ -298,6 +347,7 @@ function Bayes() {
   const S = useDesign((s) => s.params);
   const [n, setN] = useState(15);
   const keys = bo ? bo.keys : mlParams(S);
+  const diff = bo ? changedKeys(bo.P[bo.bi]) : [];
   const [ix, setIx] = useState(0);
   const [iy, setIy] = useState(1);
   const [note, setNote] = useState(
@@ -309,7 +359,8 @@ function Bayes() {
       useMl.getState().set({ bo: out.bo });
       const b = out.bo;
       setNote(
-        `Best score ${b.y[b.bi].toFixed(3)} after ${b.y.length} physics evaluations (9 initial + ${b.nIt} guided). GP length-scale ${b.model.ls}, noise ${b.model.nz}. The GP only proposes points; every score comes from the physics model.`,
+        (b.bi === 0 ? 'No tried design beat yours. ' : '') +
+          `Best score ${b.y[b.bi].toFixed(3)} after ${b.y.length} physics evaluations (9 initial + ${b.nIt} guided). GP length-scale ${b.model.ls}, noise ${b.model.nz}. The GP only proposes points; every score comes from the physics model.`,
       );
     }
   };
@@ -456,28 +507,25 @@ function Bayes() {
         <button type="button" className="btn primary" onClick={() => void run()}>
           Run Bayesian optimisation
         </button>
-        <label className="check">
-          Iterations
-          <input
-            className="input"
-            style={{ width: 80 }}
-            type="number"
-            min={3}
-            max={60}
-            value={n}
-            onChange={(e) => setN(+e.target.value)}
-          />
-        </label>
+        <Stepper inline label="Iterations" value={n} min={3} max={60} onChange={(v) => setN(v ?? 15)} />
         <button
           type="button"
           className="btn"
-          disabled={!bo}
+          disabled={!bo || !diff.length}
+          title={
+            bo && !diff.length
+              ? bo.bi === 0
+                ? 'The design you started from scored highest, so there is nothing to apply'
+                : 'The best design is already applied'
+              : undefined
+          }
           onClick={() => {
             if (!bo) return;
-            change(bo.P[bo.bi] as never);
+            const msg = applyFromInsights('Bayesian best design', bo.P[bo.bi]);
+            if (msg) setNote(`${msg} Score ${bo.y[0].toFixed(3)} → ${bo.y[bo.bi].toFixed(3)}.`);
           }}
         >
-          Apply best design
+          {bo && !diff.length ? (bo.bi === 0 ? 'Current design is best' : 'Best design applied') : 'Apply best design'}
         </button>
         <Check
           label="Use GP-BO inside Optimize, Fit kinetic and Match image"
@@ -523,7 +571,8 @@ function Pca() {
   const [k, setK] = useState(3);
   const [incl, setIncl] = useState(false);
   const [hov, setHov] = useState(-1);
-  const pos: [number, number][] = [];
+  // point positions survive renders that skip the redraw (hover, unrelated state)
+  const pos = useRef<[number, number][]>([]);
   const run = () => {
     const seed = useMl.getState().seed;
     const items = pcaItems(variants, doe?.rows || [], incl, useDesign.getState().params);
@@ -536,6 +585,13 @@ function Pca() {
           'warn',
         );
     useMl.getState().set({ pca: res });
+  };
+  // a saved variant opens as it was saved; a sensitivity sample applies only the parameters it varied
+  const openItem = (it: (typeof pca & object)['items'][number]) => {
+    if (it.patch) return void applyFromInsights(it.name, it.patch);
+    const i = it.lib ?? -1;
+    if (variants[i]?.name === it.name) return openVariant(i);
+    useUi.getState().toast(`${it.name} is no longer in the library. Run the analysis again.`, 'warn');
   };
   const sc = useChart(
     300,
@@ -554,8 +610,9 @@ function Pca() {
         hy = Math.max(...ys),
         X = (v: number) => x0 + 8 + ((v - lx) / Math.max(hx - lx, 1e-6)) * (x1 - x0 - 16),
         Y = (v: number) => y1 - 8 - ((v - ly) / Math.max(hy - ly, 1e-6)) * (y1 - y0 - 16);
+      pos.current = [];
       pca.pc.forEach((p, i) => {
-        pos[i] = [X(p[0]), Y(p[1])];
+        pos.current[i] = [X(p[0]), Y(p[1])];
         g.fillStyle = CLUSTER[pca.asg[i] % CLUSTER.length];
         g.beginPath();
         g.arc(X(p[0]), Y(p[1]), i === hov ? 5 : 3, 0, 7);
@@ -598,24 +655,13 @@ function Pca() {
         <button type="button" className="btn primary" onClick={run}>
           Analyse saved variants
         </button>
-        <label className="check">
-          Clusters k
-          <input
-            className="input"
-            style={{ width: 70 }}
-            type="number"
-            min={2}
-            max={6}
-            value={k}
-            onChange={(e) => setK(+e.target.value)}
-          />
-        </label>
+        <Stepper inline label="Clusters k" value={k} min={2} max={6} onChange={(v) => setK(v ?? 3)} />
         <Check label="Include sensitivity samples as virtual variants" checked={incl} onChange={setIncl} />
       </div>
       <p className="note">
         {pca
-          ? `${pca.items.length} variants, ${pca.cols.length} features (standardized). PC1 explains ${((100 * pca.E.vals[pca.ord[0]]) / tot).toFixed(0)}% of variance, PC2 ${((100 * pca.E.vals[pca.ord[1]]) / tot).toFixed(0)}%. k-means with k=${pca.k} runs on the first three components. Groups are similarity labels, not quality scores.`
-          : 'PCA (eigen-decomposition of the correlation matrix) followed by k-means, on the variants in your library.'}
+          ? `${pca.items.length} variants, ${pca.cols.length} features (standardized). PC1 explains ${((100 * pca.E.vals[pca.ord[0]]) / tot).toFixed(0)}% of variance, PC2 ${((100 * pca.E.vals[pca.ord[1]]) / tot).toFixed(0)}%. k-means with k=${pca.k} runs on the first three components. Groups are similarity labels, not quality scores. Click a point to open that variant.`
+          : 'PCA (eigen-decomposition of the correlation matrix) followed by k-means, on the variants in your library. Click a point to open that variant.'}
       </p>
       <div className="ml-grid" style={{ marginTop: 12 }}>
         <Card title="PC1 vs PC2" small>
@@ -624,13 +670,15 @@ function Pca() {
               ref={sc.cv}
               role="img"
               aria-label="Variants projected on the first two principal components, coloured by cluster"
+              style={{ cursor: pca && hov >= 0 ? 'pointer' : undefined }}
+              onClick={() => pca && hov >= 0 && openItem(pca.items[hov])}
               onMouseMove={(e) => {
                 const r = e.currentTarget.getBoundingClientRect(),
                   x = e.clientX - r.left,
                   y = e.clientY - r.top;
                 let bi = -1,
                   bd = 100;
-                pos.forEach((q, i) => {
+                pos.current.forEach((q, i) => {
                   const dd = (q[0] - x) ** 2 + (q[1] - y) ** 2;
                   if (dd < bd) {
                     bd = dd;
@@ -641,12 +689,17 @@ function Pca() {
               }}
               onMouseLeave={() => setHov(-1)}
             />
-            {pca && hov >= 0 && pos[hov] && (
-              <div className="tip" style={{ left: Math.min(pos[hov][0] + 8, sc.w - 200), top: pos[hov][1] - 52 }}>
+            {pca && hov >= 0 && pos.current[hov] && (
+              <div
+                className="tip"
+                style={{ left: Math.min(pos.current[hov][0] + 8, sc.w - 200), top: pos.current[hov][1] - 52 }}
+              >
                 {pca.items[hov].name}
                 <br />
                 OTTV {(+(pca.items[hov].m.ottv as number)).toFixed(1)} · sDA{' '}
                 {(+(pca.items[hov].m.sDA as number)).toFixed(0)}%
+                <br />
+                <span className="note">{pca.items[hov].lib != null ? 'Click to open' : 'Click to apply'}</span>
                 <img
                   src={thumbUrl(pca.items[hov].P)}
                   alt=""
@@ -734,7 +787,8 @@ function Nsga() {
   const [note, setNote] = useState(
     'Multi-objective genetic search (NSGA-II): energy (OTTV), daylight (sDA), cost. Click a point to put it on the facade.',
   );
-  const pos: [number, number][] = [];
+  // point positions survive renders that skip the redraw (hover, unrelated state)
+  const pos = useRef<[number, number][]>([]);
   const run = async () => {
     const out = await runJob('NSGA-II', { kind: 'nsga' }, { apply: false });
     if (out?.nsga) {
@@ -748,8 +802,13 @@ function Nsga() {
   const bi = ns && best >= 0 ? ns.pop.indexOf(ns.front[best]) : -1;
   const apply = (i: number) => {
     if (!ns || i < 0) return;
-    change(ns.pop[i].p as never);
+    const m = ns.pop[i].m,
+      msg = applyFromInsights('Pareto design', ns.pop[i].p);
     useMl.getState().set({ nsga: { ...ns, sel: i } });
+    if (msg)
+      setNote(
+        `${msg} Predicted OTTV ${m.ottv.toFixed(1)} W/m², sDA ${m.sDA.toFixed(0)} %, cost ${Math.round(m.cost).toLocaleString()}.`,
+      );
   };
   const lbl = (k: MetricKey) => MET.find((m) => m[0] === k)![1];
   const c2d = useChart(
@@ -768,26 +827,27 @@ function Nsga() {
         X = (v: number) => x0 + 8 + ((v - ax0) / Math.max(ax1 - ax0, 1e-6)) * (x1 - x0 - 16),
         Y = (v: number) => y1 - 8 - ((v - ay0) / Math.max(ay1 - ay0, 1e-6)) * (y1 - y0 - 16);
       frame(g, x0, y0, x1, y1, lbl(xm), lbl(ym), T.line, T.mut);
+      pos.current = [];
       ns.pop.forEach((p, i) => {
-        pos[i] = [X(p.m[xm]), Y(p.m[ym])];
+        pos.current[i] = [X(p.m[xm]), Y(p.m[ym])];
         g.fillStyle = p.rank === 0 ? T.blue : seqCol((p.m[cm] - ac0) / Math.max(ac1 - ac0, 1e-6));
         g.globalAlpha = p.rank === 0 ? 1 : 0.45;
         g.beginPath();
-        g.arc(pos[i][0], pos[i][1], p.rank === 0 ? 5 : 3, 0, 7);
+        g.arc(pos.current[i][0], pos.current[i][1], p.rank === 0 ? 5 : 3, 0, 7);
         g.fill();
         g.globalAlpha = 1;
       });
       if (bi >= 0) {
         g.fillStyle = T.amber;
         g.font = `16px ${T.font}`;
-        g.fillText('★', pos[bi][0] - 6, pos[bi][1] - 8);
+        g.fillText('★', pos.current[bi][0] - 6, pos.current[bi][1] - 8);
         g.font = `11px ${T.font}`;
       }
       if (ns.sel >= 0) {
         g.strokeStyle = T.ink;
         g.lineWidth = 2;
         g.beginPath();
-        g.arc(pos[ns.sel][0], pos[ns.sel][1], 8, 0, 7);
+        g.arc(pos.current[ns.sel][0], pos.current[ns.sel][1], 8, 0, 7);
         g.stroke();
       }
     },
@@ -984,7 +1044,7 @@ function Nsga() {
                   y = e.clientY - r.top;
                 let b = -1,
                   bd = 14 * 14;
-                pos.forEach((q, i) => {
+                pos.current.forEach((q, i) => {
                   const dd = (q[0] - x) ** 2 + (q[1] - y) ** 2;
                   if (dd < bd) {
                     bd = dd;
@@ -1086,23 +1146,12 @@ function Knn() {
         <button type="button" className="btn primary" onClick={() => void run()}>
           Find similar climates
         </button>
-        <label className="check">
-          Neighbours
-          <input
-            className="input"
-            style={{ width: 70 }}
-            type="number"
-            min={3}
-            max={5}
-            value={k}
-            onChange={(e) => setK(+e.target.value)}
-          />
-        </label>
+        <Stepper inline label="Neighbours" value={k} min={3} max={5} onChange={(v) => setK(v ?? 3)} />
         <button
           type="button"
           className="btn"
           disabled={!knn}
-          onClick={() => knn && change({ motif: knn.sm, open: knn.so })}
+          onClick={() => knn && applyFromInsights('Climate suggestion', { motif: knn.sm, open: knn.so })}
         >
           Apply suggestion
         </button>
@@ -1182,6 +1231,13 @@ function Gmm() {
     const tmp = { ...S, img: { ...img, K } };
     analyzeImage(tmp);
     useDesign.getState().set({ img: tmp.img });
+    useUi
+      .getState()
+      .toast(
+        rematch
+          ? 'Image zones replaced by the GMM clusters; the facade is being re-matched to them.'
+          : 'Back to the k-means image zones; the facade pattern follows them again.',
+      );
     if (rematch) void rematchImage();
   };
   const ov = useChart(

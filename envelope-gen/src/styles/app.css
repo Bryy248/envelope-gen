@@ -2198,3 +2198,81 @@ dialog.dlg .card {
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
+
+/* Stepper: number field with − / + buttons instead of the browser spinner */
+.stepper-field {
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+.stepper-field.inline {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--text);
+}
+.stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 40px;
+  padding: 0 4px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-raised);
+  color: var(--text);
+  width: max-content;
+}
+.stepper:has(input:focus-visible) {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
+.stepper.disabled {
+  opacity: 0.5;
+}
+.stepper button {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  flex: none;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+}
+.stepper button:hover:not(:disabled) {
+  background: var(--hover);
+}
+.stepper button:disabled {
+  color: var(--text-muted);
+  opacity: 0.45;
+  cursor: default;
+}
+.stepper input {
+  /* width follows the number, between 3 and 9 characters */
+  width: calc(clamp(3, var(--chars, 3) + 1, 9) * 1ch);
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+.stepper input:focus {
+  outline: none;
+}
+.stepper input::placeholder {
+  color: var(--text-muted);
+  font-weight: 400;
+}
+.stepper-unit {
+  font-size: 13px;
+  color: var(--text-muted);
+  padding-right: 2px;
+}

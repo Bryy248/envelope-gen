@@ -1,5 +1,15 @@
-import { ChevronDown, X } from 'lucide-react';
-import { Component, createContext, useContext, useEffect, useId, useLayoutEffect, useRef, type ReactNode } from 'react';
+import { ChevronDown, Minus, Plus, X } from 'lucide-react';
+import {
+  Component,
+  createContext,
+  useContext,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 import type { DesignParams } from '../core/types';
 import { beginEdit, commitEdit } from '../state/actions';
 import { useDesign, useUi } from '../state/stores';
@@ -126,6 +136,126 @@ export function Check({
       <input type="checkbox" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
       {label}
     </label>
+  );
+}
+
+const decimals = (step: number) => (Number.isInteger(step) ? 0 : (String(step).split('.')[1]?.length ?? 2));
+
+/**
+ * Number field with − and + buttons (replaces the browser spinner). The label sits outside the buttons so it names
+ * the input only. Typing commits each valid in-range value (or only on blur / Enter with `commit="blur"`); blur
+ * clamps and rounds to the step. `value` null shows an empty field (with `placeholder`) when `allowEmpty` is set.
+ */
+export function Stepper({
+  label,
+  value,
+  onChange,
+  min = -Infinity,
+  max = Infinity,
+  step = 1,
+  id,
+  unit,
+  placeholder,
+  title,
+  disabled,
+  allowEmpty,
+  commit = 'input',
+  inline,
+  hideLabel,
+}: {
+  label: string;
+  value: number | null;
+  onChange: (v: number | null) => void;
+  min?: number;
+  max?: number;
+  step?: number;
+  id?: string;
+  unit?: string;
+  placeholder?: string;
+  title?: string;
+  disabled?: boolean;
+  allowEmpty?: boolean;
+  commit?: 'input' | 'blur';
+  /** label to the left of the field instead of above it */
+  inline?: boolean;
+  /** an outside <label htmlFor> already names the field */
+  hideLabel?: boolean;
+}) {
+  const auto = useId(),
+    fid = id ?? auto,
+    dec = decimals(step),
+    [draft, setDraft] = useState<string | null>(null);
+  const fit = (v: number) => +Math.min(max, Math.max(min, v)).toFixed(dec);
+  const shown = draft ?? (value == null ? '' : String(+value.toFixed(dec)));
+  const finish = (t: string) => {
+    setDraft(null);
+    if (t.trim() === '') return void (allowEmpty ? onChange(null) : undefined);
+    const v = +t.replace(',', '.');
+    if (Number.isFinite(v) && fit(v) !== value) onChange(fit(v));
+  };
+  const bump = (dir: 1 | -1) => {
+    setDraft(null);
+    const base = value ?? (Number.isFinite(min) ? min : 0);
+    onChange(fit(base + dir * step));
+  };
+  const field = (
+    <span className={'stepper' + (disabled ? ' disabled' : '')} title={title}>
+      <button
+        type="button"
+        tabIndex={-1}
+        aria-label={'Decrease ' + label}
+        disabled={disabled || (value != null && value <= min)}
+        onClick={() => bump(-1)}
+      >
+        <Minus size={16} strokeWidth={2} aria-hidden />
+      </button>
+      <input
+        id={fid}
+        // text + spinbutton role keeps a dot decimal in every locale (type="number" shows 0,12 in id-ID)
+        type="text"
+        role="spinbutton"
+        inputMode={dec ? 'decimal' : 'numeric'}
+        autoComplete="off"
+        aria-valuenow={value ?? undefined}
+        aria-valuemin={Number.isFinite(min) ? min : undefined}
+        aria-valuemax={Number.isFinite(max) ? max : undefined}
+        value={shown}
+        placeholder={placeholder}
+        disabled={disabled}
+        style={{ ['--chars' as string]: Math.max(2, shown.length || placeholder?.length || 2) }}
+        onChange={(e) => {
+          const t = e.target.value.replace(',', '.'),
+            v = +t;
+          setDraft(t);
+          if (commit === 'input' && t !== '' && Number.isFinite(v) && v >= min && v <= max) onChange(v);
+        }}
+        onBlur={(e) => finish(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') e.currentTarget.blur();
+          else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+            e.preventDefault();
+            bump(e.key === 'ArrowUp' ? 1 : -1);
+          }
+        }}
+      />
+      {unit && <span className="stepper-unit">{unit}</span>}
+      <button
+        type="button"
+        tabIndex={-1}
+        aria-label={'Increase ' + label}
+        disabled={disabled || (value != null && value >= max)}
+        onClick={() => bump(1)}
+      >
+        <Plus size={16} strokeWidth={2} aria-hidden />
+      </button>
+    </span>
+  );
+  if (hideLabel) return field;
+  return (
+    <div className={'stepper-field' + (inline ? ' inline' : '')}>
+      <label htmlFor={fid}>{label}</label>
+      {field}
+    </div>
   );
 }
 

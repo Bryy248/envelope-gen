@@ -3,7 +3,7 @@ import { Eye, RotateCcw } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { useDesign } from '../../state/stores';
 import { ImageViewer, type ViewerTile } from './ImageViewer';
-import { Select, Status } from '../../components/ui';
+import { Select, Status, Stepper } from '../../components/ui';
 import { LABELS, type PixelLabel } from '../../core/image/precedent';
 import { rebuildFromPhoto, usePrecedent } from '../../state/precedent';
 
@@ -120,17 +120,15 @@ export function PrecedentReport() {
           ))}
       </div>
       <div className="row" style={{ gap: 8 }}>
-        <label className="comp-num" style={{ maxWidth: 140 }}>
-          Floor height (m)
-          <input
-            type="number"
-            min={2.4}
-            max={6}
-            step={0.1}
-            value={st.floorH}
-            onChange={(e) => st.set({ floorH: Math.min(6, Math.max(2.4, +e.target.value || 3.2)) })}
-          />
-        </label>
+        <Stepper
+          label="Floor height"
+          unit="m"
+          value={st.floorH}
+          min={2.4}
+          max={6}
+          step={0.1}
+          onChange={(v) => st.set({ floorH: v ?? 3.2 })}
+        />
         <button type="button" className="btn small" onClick={() => void rebuildFromPhoto()}>
           <RotateCcw size={14} strokeWidth={2} aria-hidden /> Rebuild{changed ? ' with corrected labels' : ''}
         </button>

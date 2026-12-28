@@ -1,5 +1,5 @@
 import { Check as CheckIcon, RotateCcw, Sparkles, Square } from 'lucide-react';
-import { Check, Dialog, Status } from '../../components/ui';
+import { Check, Dialog, Status, Stepper } from '../../components/ui';
 import { FIX, FIX_KEYS, passes, type FixMetric, type FixPoint } from '../../core/fixMetric';
 import { thumbUrl } from '../../render/thumb';
 import { cancelWorker } from '../../workers/client';
@@ -127,17 +127,15 @@ export function FixDialog() {
           {status}
         </p>
         <div className="row fix-settings">
-          <label className="fix-rounds">
-            Round limit
-            <input
-              type="number"
-              min={1}
-              max={30}
-              value={st.maxRounds}
-              disabled={running}
-              onChange={(e) => setFixPrefs({ maxRounds: Math.max(1, Math.min(30, Math.round(+e.target.value || 1))) })}
-            />
-          </label>
+          <Stepper
+            inline
+            label="Round limit"
+            value={st.maxRounds}
+            min={1}
+            max={30}
+            disabled={running}
+            onChange={(v) => setFixPrefs({ maxRounds: v ?? 1 })}
+          />
           <Check
             label="Don't make other passing metrics fail"
             checked={st.protect}

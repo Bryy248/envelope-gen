@@ -26,7 +26,7 @@ import {
 import { IfcImport } from './IfcImport';
 import { ALL_CITIES, CITY_SOURCE, cityIndex } from '../../core/data/cities';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import { Check, Group, PillTabs, Section, Select, Slider, Sliders, useNested } from '../../components/ui';
+import { Check, Group, PillTabs, Section, Select, Slider, Sliders, Stepper, useNested } from '../../components/ui';
 import { nearest } from '../../core/climate/irradiance';
 import { PRESETS } from '../../core/data/defaults';
 import {
@@ -346,32 +346,32 @@ function Location() {
           <label className="field-label" htmlFor="lat">
             Latitude
           </label>
-          <input
+          <Stepper
+            hideLabel
             id="lat"
-            className="input"
-            type="number"
-            step="0.01"
+            label="Latitude"
+            commit="blur"
+            value={+S.lat.toFixed(2)}
             min={-70}
             max={70}
-            defaultValue={+S.lat.toFixed(2)}
-            key={'lat' + S.lat}
-            onBlur={(e) => latlon('lat', e.target.value)}
+            step={0.01}
+            onChange={(v) => v != null && latlon('lat', String(v))}
           />
         </div>
         <div className="field">
           <label className="field-label" htmlFor="lon">
             Longitude
           </label>
-          <input
+          <Stepper
+            hideLabel
             id="lon"
-            className="input"
-            type="number"
-            step="0.01"
+            label="Longitude"
+            commit="blur"
+            value={+S.lon.toFixed(2)}
             min={-180}
             max={180}
-            defaultValue={+S.lon.toFixed(2)}
-            key={'lon' + S.lon}
-            onBlur={(e) => latlon('lon', e.target.value)}
+            step={0.01}
+            onChange={(v) => v != null && latlon('lon', String(v))}
           />
         </div>
       </div>

@@ -1,6 +1,6 @@
 import { Pause, Play } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Card, PillTabs, Slider, Status, type Level } from '../../components/ui';
+import { Card, PillTabs, Slider, Status, Stepper, type Level } from '../../components/ui';
 import { DEFAULT_TARGETS, type LayerTargets } from '../../core/context';
 import { DESIGN_DAYS, ORIENTATIONS } from '../../core/data/tables';
 import { baseIndexMean, insightText, LAYER_KEYS, LAYERS, layerStat, layerVal } from '../../core/physics/layers';
@@ -190,23 +190,25 @@ export function LayersPanel() {
           </span>
           <div className="row">
             {Object.keys(xt[cur]).map((p) => (
-              <label key={p} className="check">
-                {p === 'min' ? 'Target min' : 'Target max'}
-                <input
-                  className="input"
-                  style={{ width: 90 }}
-                  type="number"
-                  step="any"
-                  defaultValue={(xt[cur] as Record<string, number>)[p]}
-                  key={cur + p + (xt[cur] as Record<string, number>)[p]}
-                  onBlur={(e) => {
-                    const v = +e.target.value;
-                    if (!Number.isFinite(v)) return;
-                    setTargets({ ...xt, [cur]: { ...xt[cur], [p]: v } });
-                    force((n) => n + 1);
-                  }}
-                />
-              </label>
+              <Stepper
+                key={p}
+                inline
+                label={p === 'min' ? 'Target min' : 'Target max'}
+                commit="blur"
+                value={(xt[cur] as Record<string, number>)[p]}
+                step={
+                  (DEFAULT_TARGETS[cur] as Record<string, number>)[p] < 1
+                    ? 0.05
+                    : (DEFAULT_TARGETS[cur] as Record<string, number>)[p] < 10
+                      ? 0.5
+                      : 1
+                }
+                onChange={(v) => {
+                  if (v == null) return;
+                  setTargets({ ...xt, [cur]: { ...xt[cur], [p]: v } });
+                  force((n) => n + 1);
+                }}
+              />
             ))}
             <button
               type="button"
