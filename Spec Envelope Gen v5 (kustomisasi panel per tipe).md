@@ -113,8 +113,8 @@ Fase 1–7 selesai (Fase 7 Mixed Facade dikerjakan setelah keputusan 28 Des, lih
 
 Catatan dan batasan:
 - Label sisi egg-crate N/E/S/W dipilih dari azimut efektif zona; di mode 360° tiap sisi otomatis memakai kedalamannya. Penghalusan kedalaman di sudut pertemuan dua sisi belum digambar di 3D.
-- Lebar rongga DSF per zona dan jumlah lipatan origami per zona masuk ke fisika dan tabel zona; di viewport 3D rongga dan jumlah lipatan masih satu nilai (kedalaman origami per zona sudah tergambar).
-- Model jam-per-jam kinetic (`kinHour`, mode hourly) masih memakai satu sudut global; mode instan dan tahunan memakai sudut per zona.
+- ~~Lebar rongga DSF dan jumlah lipatan origami per zona belum tergambar di 3D~~ — selesai 28 Des: kulit kaca DSF digambar per lantai pada rongganya sendiri (outline bebas tetap satu bidang); kelopak origami dikelompokkan per jumlah lipatan.
+- ~~Model hourly kinetic memakai satu sudut~~ — selesai 28 Des: `kinHour` memakai sudut per zona dan auto-flatten seperti mode instan/tahunan (`kinHourVx`).
 - Semua angka firmitas, aktuator, blower, view-clarity dan Rw ETFE berlabel estimate.
 - Tes: `tests/unit/variation*.test.ts` (6 berkas), e2e "variation & optimize" dan "compare shows variation".
 
@@ -140,3 +140,22 @@ Catatan dan batasan:
 | 16 | PBR cukup di **viewport 3D**. "Save image" 3D otomatis ikut mode realistic; gambar laporan tetap elevasi 2D. | — | `setRealistic` |
 | 17 | **Goal ("What matters most?") tetap tujuan utama**; bobot per tipe ditambahkan di atasnya. | Skor optimizer = skor lama + goalBonus + bobot − penalti. | `weightTerms` |
 | 18 | Semua tipe dikerjakan (user: waktu tidak terbatas). | — | — |
+
+## Sidebar mode Manual (28 Des 2026)
+
+Permintaan user: Variation & Optimize tiap tipe tampil di Quick setup saat memilih tipe, dan sidebar mode **Manual control** diringkas dari 17 panel menjadi 6 section tanpa menghapus fitur. Mengikuti `design.md` (accordion tanpa emoji/ikon di judul, permukaan padat, garis tipis) dan skill no-ai-slop untuk teks.
+
+| Section (id) | Isi (sub-grup, id lama dipertahankan) |
+| --- | --- |
+| Quick setup & presets (`g-quick`) | Tipe fasad, **Variation & Optimize ringkas** (`g-vx-quick`: massing response, smoothing, slider tipe, Optimize this type, Mixed facade, tombol "All variation settings"), goal, kaca, scope, Auto-design, Compare all 8 types, ringkasan, presets |
+| Site, climate & context (`g-site`) | Location & climate (`g-loc`), Wind (`g-wind`), Context blocks (`g-ctx`) |
+| Massing & envelope (`g-massenv`) | Base model & dimensions (`g-base`: outline/IFC/OBJ, arah fasad, lebar, tinggi, WWR, kedalaman lantai), Parametric massing (`g-massing`), Envelope & sub-frame (`g-bld`) |
+| Facade system & components (`g-system`) | Typology & kinetic settings (`g-type`, + sun-tracking angle), Variation & Optimize lengkap (`g-vx`), Facade components (`g-comp`), Global add-ons (`g-addons`) |
+| Pattern, panel & material (`g-pattern`) | Motif & module (`g-motif`), Variation & transforms (`g-var`, berisi anchor `g-xform`), Material (`g-mat`) |
+| Simulation, comfort & optimization (`g-sim`) | Comfort & assumptions (`g-comfort`), Detailed performance & economics (`g-perf`), Global optimization (`g-opt`: Optimize for performance, bobot estetika/gambar, Shuffle seed) |
+
+- Hanya path `manual`; path lain (quick, site, precedent, compare, import) tetap tata letak lama.
+- `<details>` native tidak eksklusif (guide modern-web-guidance `accordion`); penanda buka/tutup di depan judul; animasi `::details-content` hanya bila tidak `prefers-reduced-motion`.
+- `revealGroup(id)` membuka grup beserta section induknya (dipakai Help "Show me" dan tombol "All variation settings"); e2e memakai helper `openGroup`.
+- Kedua salinan Variation (Quick setup dan section 4) terikat ke state yang sama dan judulnya ikut tipe aktif.
+- Bug lama diperbaiki: catatan "0° = closed, 90° = open" kini hanya untuk kinetic.

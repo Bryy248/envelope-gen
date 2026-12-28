@@ -10,6 +10,7 @@ import { sunPos } from '../core/climate/sun';
 import { hash, inPoly, poly, spanAt } from '../core/geometry/basics';
 import { cellAt, egDep, etLc, framePolys, fxPolys, lattice, nearCell, origP, pvSel } from '../core/geometry/typology';
 import { paramAtS } from '../core/variation/typology';
+import { vxOf } from '../core/variation/params';
 import { warpPoint } from '../core/geometry/massing';
 import { bladeGeometry, outlineShape, screenGeometry } from '../core/export/formats';
 import { isFX, nFl } from '../core/physics/typology';
@@ -604,14 +605,14 @@ export class Viewport3D {
       M_ = (o: THREE.MeshStandardMaterialParameters) => this.mat(o);
     if (Ty === 'dsf') {
       const cav = S.dsfW / 100,
-        zg = z0 + cav,
         v = S.dsfVent,
-        bl = S.dsfBlind / 100;
-      const gg = this.geo(new THREE.ShapeGeometry(outlineShape(S)));
-      gg.translate(-W / 2, -H / 2, 0);
-      const gl = new THREE.Mesh(
-        gg,
-        M_({
+        bl = S.dsfBlind / 100,
+        // v5: each floor's own cavity width (massing response); one plane for a free outline or no variation
+        zoned = !!S.vx && (vxOf(S)?.mass ?? 0) > 0 && !poly(S),
+        cavF = Array.from({ length: nf }, (_v, f) => (zoned ? paramAtS(S, 'dsfW', (f + 0.5) * fh) / 100 : cav)),
+        zgF = cavF.map((c) => z0 + c),
+        zg = z0 + cav,
+        glassMat = M_({
           color: 0xa6d8ee,
           transparent: true,
           opacity: kd3 === 'plain' ? 0.22 : 0.5,
@@ -619,36 +620,77 @@ export class Viewport3D {
           metalness: 0.25,
           depthWrite: false,
           side: THREE.DoubleSide,
-        }),
-      );
+        });
       if (kd3 !== 'plain')
-        (gl.material as THREE.MeshStandardMaterial).color.set(
-          typologyColor(typologyValue(ctx, 'dsf', { x: W / 2, y: H / 2, k: 'skin' }, kd3), kd3),
-        );
-      const gp = P(W / 2, H / 2, zg);
-      gl.position.set(gp[0], gp[1], gp[2]);
-      t.add(gl);
+        glassMat.color.set(typologyColor(typologyValue(ctx, 'dsf', { x: W / 2, y: H / 2, k: 'skin' }, kd3), kd3));
+      if (zoned) {
+        const panes: Item[] = cavF.map((_c, f) => ({
+          x: W / 2,
+          y: (f + 0.5) * fh,
+          z: zgF[f],
+          sx: W,
+          sy: fh,
+          sz: 0.01,
+          col: undefined,
+        }));
+        const im = new THREE.InstancedMesh(box, glassMat, panes.length),
+          d = new THREE.Object3D();
+        panes.forEach((it, i) => {
+          const p = P(it.x, it.y, it.z);
+          d.position.set(p[0], p[1], p[2]);
+          d.scale.set(it.sx!, it.sy!, it.sz!);
+          d.updateMatrix();
+          im.setMatrixAt(i, d.matrix);
+        });
+        im.frustumCulled = false;
+        t.add(im);
+      } else {
+        const gg = this.geo(new THREE.ShapeGeometry(outlineShape(S)));
+        gg.translate(-W / 2, -H / 2, 0);
+        const gl = new THREE.Mesh(gg, glassMat);
+        const gp = P(W / 2, H / 2, zg);
+        gl.position.set(gp[0], gp[1], gp[2]);
+        t.add(gl);
+      }
       const it: Item[] = [];
-      for (let x = 0; x <= W + 1e-6; x += 1.5) it.push({ x, y: H / 2, z: zg, sx: 0.05, sy: H, sz: 0.07 });
-      for (let f = 0; f <= nf; f++) it.push({ x: W / 2, y: f * fh, z: zg, sx: W, sy: 0.06, sz: 0.07 });
+      for (let x = 0; x <= W + 1e-6; x += 1.5)
+        if (zoned)
+          for (let f = 0; f < nf; f++) it.push({ x, y: (f + 0.5) * fh, z: zgF[f], sx: 0.05, sy: fh, sz: 0.07 });
+        else it.push({ x, y: H / 2, z: zg, sx: 0.05, sy: H, sz: 0.07 });
+      const cavAtLine = (f: number) => Math.max(cavF[Math.min(f, nf - 1)], cavF[Math.max(f - 1, 0)]);
+      for (let f = 0; f <= nf; f++) it.push({ x: W / 2, y: f * fh, z: z0 + cavAtLine(f), sx: W, sy: 0.06, sz: 0.07 });
       if (v !== 'multi')
-        for (let f = 0; f <= nf; f++) it.push({ x: W / 2, y: f * fh, z: z0 + cav / 2, sx: W, sy: 0.04, sz: cav });
+        for (let f = 0; f <= nf; f++) {
+          const c = cavAtLine(f);
+          it.push({ x: W / 2, y: f * fh, z: z0 + c / 2, sx: W, sy: 0.04, sz: c });
+        }
       else
         it.push(
-          { x: W / 2, y: 0, z: z0 + cav / 2, sx: W, sy: 0.04, sz: cav },
-          { x: W / 2, y: H, z: z0 + cav / 2, sx: W, sy: 0.04, sz: cav },
+          { x: W / 2, y: 0, z: z0 + cavF[0] / 2, sx: W, sy: 0.04, sz: cavF[0] },
+          { x: W / 2, y: H, z: z0 + cavF[nf - 1] / 2, sx: W, sy: 0.04, sz: cavF[nf - 1] },
         );
       if (v === 'shaft')
-        for (let x = 4.5; x < W; x += 4.5) it.push({ x, y: H / 2, z: z0 + cav / 2, sx: 0.04, sy: H, sz: cav });
+        for (let x = 4.5; x < W; x += 4.5)
+          if (zoned)
+            for (let f = 0; f < nf; f++)
+              it.push({ x, y: (f + 0.5) * fh, z: z0 + cavF[f] / 2, sx: 0.04, sy: fh, sz: cavF[f] });
+          else it.push({ x, y: H / 2, z: z0 + cav / 2, sx: 0.04, sy: H, sz: cav });
       inst(box, M_({ color: 0x44506a, roughness: 0.5, metalness: 0.4 }), it, true);
       const dm: Item[] = [];
       for (let f = 0; f < nf; f++)
         dm.push(
-          { x: W / 2, y: f * fh + 0.1, z: zg + 0.02, sx: W * 0.96, sy: 0.14 * Math.max(0.1, S.dsfBot / 100), sz: 0.03 },
+          {
+            x: W / 2,
+            y: f * fh + 0.1,
+            z: zgF[f] + 0.02,
+            sx: W * 0.96,
+            sy: 0.14 * Math.max(0.1, S.dsfBot / 100),
+            sz: 0.03,
+          },
           {
             x: W / 2,
             y: (f + 1) * fh - 0.1,
-            z: zg + 0.02,
+            z: zgF[f] + 0.02,
             sx: W * 0.96,
             sy: 0.14 * Math.max(0.1, S.dsfTop / 100),
             sz: 0.03,
@@ -662,7 +704,7 @@ export class Viewport3D {
           bs.push({
             x: W / 2,
             y: (f + 0.15 + (0.7 * n) / (ns + 1)) * fh,
-            z: z0 + cav * 0.5,
+            z: z0 + cavF[f] * 0.5,
             rx: -0.5,
             sx: W * 0.97,
             sy: 0.012,
@@ -726,20 +768,36 @@ export class Viewport3D {
         eo = eoNow(ctx),
         dp = S.orDepth / 100,
         rb = { tri: p / sq(3), hex: p / sq(3), dia: p * 0.7071 }[S.orGrid] * 0.98,
-        g = this.geo(new THREE.CylinderGeometry(rb * Math.max(0.06, eo * 0.85), rb, dp, S.orFolds, 1, true));
-      g.rotateX(Math.PI / 2);
-      inst(
-        g,
-        M_({ color: 0xe9eef5, roughness: 0.45, metalness: 0.35, flatShading: true, side: THREE.DoubleSide }),
-        L.map((c) => {
-          const q = nearCell(B, c.c[0], c.c[1]),
-            // v5: the zone's own depth (massing response)
-            zk = S.vx ? paramAtS(S, 'orDepth', c.c[1]) / Math.max(S.orDepth, 1e-6) : 1,
-            k = (q ? 0.65 + 0.7 * (1 - q.o) : 1) * zk;
-          return { x: c.c[0], y: c.c[1], z: z0 + (dp * k) / 2, sz: k, rz: S.orGrid === 'dia' ? Math.PI / 4 : 0 };
-        }),
-        true,
-      );
+        // v5: folds per zone (massing curvature); one group of petals per fold count
+        foldsAt = (y: number) => (S.vx ? Math.max(3, Math.round(paramAtS(S, 'orFolds', y))) : S.orFolds),
+        byFolds = new Map<number, typeof L>();
+      L.forEach((c) => {
+        const k = foldsAt(c.c[1]);
+        byFolds.set(k, [...(byFolds.get(k) ?? []), c]);
+      });
+      const petal = M_({
+        color: 0xe9eef5,
+        roughness: 0.45,
+        metalness: 0.35,
+        flatShading: true,
+        side: THREE.DoubleSide,
+      });
+      byFolds.forEach((cells, folds) => {
+        const g = this.geo(new THREE.CylinderGeometry(rb * Math.max(0.06, eo * 0.85), rb, dp, folds, 1, true));
+        g.rotateX(Math.PI / 2);
+        inst(
+          g,
+          petal,
+          cells.map((c) => {
+            const q = nearCell(B, c.c[0], c.c[1]),
+              // v5: the zone's own depth (massing response)
+              zk = S.vx ? paramAtS(S, 'orDepth', c.c[1]) / Math.max(S.orDepth, 1e-6) : 1,
+              k = (q ? 0.65 + 0.7 * (1 - q.o) : 1) * zk;
+            return { x: c.c[0], y: c.c[1], z: z0 + (dp * k) / 2, sz: k, rz: S.orGrid === 'dia' ? Math.PI / 4 : 0 };
+          }),
+          true,
+        );
+      });
     } else if (Ty === 'green') {
       const pl = fxPolys(ctx, 'green'),
         sys = S.grSys,

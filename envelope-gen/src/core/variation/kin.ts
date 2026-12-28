@@ -7,7 +7,7 @@ import type { BlockFn, DesignParams, SunPos } from '../types';
 import { vxOf, type VxParams } from './params';
 import { smoothZones } from './smooth';
 import { deviations } from './typology';
-import { zoneBlock, zoneProfile, type ZoneProfile } from './zones';
+import { zoneBlock, zoneProfile, zoneProfileS, type ZoneProfile } from './zones';
 
 export interface SunIrr extends SunPos {
   dni: number;
@@ -45,12 +45,21 @@ export interface KinVx {
   angles: (s: SunIrr, blk: BlockFn | null | undefined) => number[];
 }
 
-export function kinVx(ctx: Ctx, kinGlobal: GlobalFn): KinVx | null {
-  const S = ctx.S,
-    vx = vxOf(S);
-  if (!vx || (vx.knZones <= 1 && !vx.knSeason && vx.knFlat >= 40)) return null;
-  const P = zoneProfile(ctx),
-    Z = P.zones,
+export const kinVx = (ctx: Ctx, kinGlobal: GlobalFn): KinVx | null =>
+  kinActive(ctx.S) ? kinVxOf(ctx.S, zoneProfile(ctx), kinGlobal) : null;
+
+/** For callers without an engine context (hourly model): zones from the last computed site context. */
+export const kinVxS = (S: DesignParams, kinGlobal: GlobalFn): KinVx | null =>
+  kinActive(S) ? kinVxOf(S, zoneProfileS(S), kinGlobal) : null;
+
+function kinActive(S: DesignParams): boolean {
+  const vx = vxOf(S);
+  return !!vx && !(vx.knZones <= 1 && !vx.knSeason && vx.knFlat >= 40);
+}
+
+function kinVxOf(S: DesignParams, P: ZoneProfile, kinGlobal: GlobalFn): KinVx {
+  const vx = vxOf(S)!;
+  const Z = P.zones,
     n = Z.length,
     groups = clamp(Math.round(vx.knZones), 1, n),
     dev = deviations(P, 'expo'),

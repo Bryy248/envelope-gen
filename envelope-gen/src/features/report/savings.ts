@@ -79,7 +79,8 @@ export function savingsOf(S: DesignParams, M: Metrics, o: SavingsInputs): Saving
     money = o.currency === 'IDR' ? o.fx : 1;
   if (vx) {
     if (water > 0) rows.push({ key: 'water', label: 'Irrigation water', unit: 'm³/yr', bare: 0, facade: water });
-    if (act > 0) rows.push({ key: 'act', label: 'Actuator / blower electricity', unit: 'kWh/yr', bare: 0, facade: act });
+    if (act > 0)
+      rows.push({ key: 'act', label: 'Actuator / blower electricity', unit: 'kWh/yr', bare: 0, facade: act });
     if (pv > 0 || act > 0)
       rows.push({
         key: 'grid',

@@ -77,6 +77,17 @@ describe('kinetic variation', () => {
     expect(season.M!.block).toBeLessThan(fixed.M!.block);
   });
 
+  it('the hourly model uses the zone angles and the wind flattening too', () => {
+    const calm = ctxOf('kin', { hourly: true, vx: { knFlat: 40 }, ws: 6 }),
+      gusty = ctxOf('kin', { hourly: true, vx: { knFlat: 6 }, ws: 6 }),
+      legacy = ctxOf('kin', { hourly: true, ws: 6 });
+    expect(calm.M!.hourly).toBe(true);
+    // gusty: blades flattened part of the time, more sun through, more cooling
+    expect(gusty.M!.ec).toBeGreaterThan(calm.M!.ec);
+    // without the variation the hourly result is unchanged
+    expect(ctxOf('kin', { hourly: true, ws: 6, vx: {} }).M!.ec).toBeCloseTo(legacy.M!.ec, 9);
+  });
+
   it('hotness follows the seasons outside and inside the tropics', () => {
     expect(hotness(51.5, sunPos(51.5, 172, 12))).toBeGreaterThan(0.9);
     expect(hotness(51.5, sunPos(51.5, 355, 12))).toBeLessThan(0.1);

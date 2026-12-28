@@ -16,6 +16,12 @@ async function enter(page: Page, path = /Manual control/) {
   await expect(page.getByRole('button', { name: 'Design', exact: true })).toBeVisible();
   await expect(page.locator('.kpi-value').first()).toBeVisible();
 }
+/** Open a control group and the section around it (manual layout nests groups in six sections). */
+const openGroup = (page: Page, id: string) =>
+  page.evaluate((gid) => {
+    for (let d: Element | null = document.getElementById(gid); d; d = d.parentElement?.closest('details') ?? null)
+      if (d instanceof HTMLDetailsElement) d.open = true;
+  }, id);
 const ottv = async (page: Page) =>
   parseFloat((await page.locator('.rail-right .kpi-value').first().textContent()) || 'NaN');
 
@@ -103,6 +109,7 @@ test('preset and slider change the result', async ({ page }) => {
   await page.getByRole('button', { name: 'West shield' }).click();
   await expect.poll(() => ottv(page)).not.toBe(before);
   const mid = await ottv(page);
+  await openGroup(page, 'g-base');
   const slider = page.getByLabel('Window-to-wall ratio');
   await slider.focus();
   await page.keyboard.press('End');
@@ -197,7 +204,7 @@ test('exports download with the spec file-name pattern', async ({ page }) => {
 
 test('hourly model runs in the worker', async ({ page }) => {
   await enter(page);
-  await page.locator('#g-perf > summary').click();
+  await openGroup(page, 'g-perf');
   await page.getByText('Hourly thermal + daylight simulation').click();
   await expect(page.locator('.rail-right')).toContainText('hourly simulation', { timeout: 30_000 });
 });
@@ -258,7 +265,7 @@ test('CFD preview runs in its worker, can pause, and feeds Performance', async (
 test('facade components: fins, louvers and a type zone change the result and survive export', async ({ page }) => {
   await enter(page);
   const before = await ottv(page);
-  await page.locator('#g-comp > summary').click();
+  await openGroup(page, 'g-comp');
   await page.getByRole('button', { name: '+ Vertical fins' }).click();
   await page.getByRole('button', { name: '+ Facade type zone' }).click();
   const items = page.locator('.comp-item');
@@ -381,7 +388,7 @@ test('segmentation and precedent previews open large, step with the arrow keys a
     for (let i = 0; i < 4; i++) for (let j = 0; j < 3; j++) x.fillRect(12 + i * 38, 10 + j * 38, 24, 26);
     return c.toDataURL('image/png').split(',')[1];
   });
-  await page.locator('#g-motif > summary').click();
+  await openGroup(page, 'g-motif');
   const chooser = page.waitForEvent('filechooser');
   await page.getByRole('button', { name: 'Image input' }).click();
   await (await chooser).setFiles({ name: 'facade.png', mimeType: 'image/png', buffer: Buffer.from(b64, 'base64') });
@@ -407,7 +414,7 @@ test('segmentation and precedent previews open large, step with the arrow keys a
 
 test('facade components slide live and optimise for performance without changing the type', async ({ page }) => {
   await enter(page);
-  await page.locator('#g-comp > summary').click();
+  await openGroup(page, 'g-comp');
   await page.getByRole('button', { name: '+ Vertical fins' }).click();
   await page.getByRole('button', { name: '+ Louver band' }).click();
   const before = await ottv(page);
@@ -505,7 +512,7 @@ test('library catalog builds the best design per type and market panel size, fil
   ]);
   expect(pdf.suggestedFilename()).toMatch(/-catalog\.pdf$/);
   await page.getByRole('button', { name: 'Design', exact: true }).click();
-  await page.locator('#g-motif > summary').click();
+  await openGroup(page, 'g-motif');
   await expect(page.getByLabel('Panel size (market formats)')).toHaveValue('120 × 240 cm');
 });
 
@@ -535,6 +542,7 @@ test('performance shows model notes, an optional Wienold glare model and the SNI
 
 test('city search covers the extra climate stations and points to onebuilding.org', async ({ page }) => {
   await enter(page);
+  await openGroup(page, 'g-loc');
   const search = page.getByLabel('Find a city');
   await search.fill('Makassar');
   await expect(page.getByText(/Nearest climate station: Makassar \(0 km\) · GHI ≈ 1960/)).toBeVisible();
@@ -552,7 +560,7 @@ test('an exported IFC imports back as the facade outline after a preview', async
   const [dl] = await Promise.all([page.waitForEvent('download'), card.getByRole('button').first().click()]);
   const file = await dl.path();
   await page.getByRole('button', { name: 'Design', exact: true }).click();
-  await page.locator('#g-base > summary').click();
+  await openGroup(page, 'g-base');
   await page.locator('#g-base input[type=file][accept=".ifc"]').setInputFiles(file);
   const dlg = page.getByRole('dialog', { name: 'Import facade from IFC' });
   await expect(dlg.getByText(/Front elevation · \d+\.\d × \d+\.\d m/)).toBeVisible({ timeout: 30_000 });
@@ -565,7 +573,7 @@ test('an exported IFC imports back as the facade outline after a preview', async
 
 test('the hourly model can be split per floor', async ({ page }) => {
   await enter(page);
-  await page.locator('#g-perf > summary').click();
+  await openGroup(page, 'g-perf');
   const per = page.getByLabel('Per-floor detail (slower)');
   await expect(per).toBeDisabled();
   await page.getByLabel('Hourly thermal + daylight simulation').check();
@@ -600,7 +608,7 @@ test('savings in rupiah has a single PLN tariff field that also drives the detai
 
 test('a new project takes the wind of its design month, and the source can be changed', async ({ page }) => {
   await enter(page);
-  await page.locator('#g-wind > summary').click();
+  await openGroup(page, 'g-wind');
   const src = page.getByLabel('Wind source');
   await expect(src).toHaveValue('month');
   const note = page.locator('#g-wind [role=status]');
@@ -676,7 +684,7 @@ test('variation & optimize: zones follow the massing, report per zone and optimi
     .getByRole('button', { name: /^Egg-crate/ })
     .first()
     .click();
-  await page.locator('#g-vx > summary').click();
+  await openGroup(page, 'g-vx');
   const g = page.locator('#g-vx');
   await expect(g).toContainText('Variation is off');
   await g.getByLabel('Massing response').fill('80');
@@ -688,8 +696,7 @@ test('variation & optimize: zones follow the massing, report per zone and optimi
   expect(await card.locator('tbody tr').count()).toBeGreaterThanOrEqual(3);
   await expect(card).toContainText('Cell depth');
   await page.getByRole('button', { name: 'Design', exact: true }).click();
-  if (!(await page.locator('#g-vx').evaluate((d) => (d as HTMLDetailsElement).open)))
-    await page.locator('#g-vx > summary').click();
+  await openGroup(page, 'g-vx');
   await page.locator('#g-vx').getByRole('button', { name: 'Optimize this type' }).click();
   await expect(page.locator('#g-vx')).toContainText(/Searched \d+ parameters|No better variation/, { timeout: 60_000 });
   await page.locator('#g-vx').getByRole('button', { name: 'Turn variation off' }).click();
@@ -702,7 +709,7 @@ test('compare shows variation against the baseline; 3D can switch to realistic m
     .getByRole('button', { name: /^BIPV|^Solar BIPV/ })
     .first()
     .click();
-  await page.locator('#g-vx > summary').click();
+  await openGroup(page, 'g-vx');
   await page.locator('#g-vx').getByLabel('Massing response').fill('60');
   await page.getByRole('button', { name: 'Compare', exact: true }).click();
   const card = page.locator('.card', { hasText: 'Variation vs baseline' });
@@ -724,7 +731,7 @@ test('compare shows variation against the baseline; 3D can switch to realistic m
 
 test('mixed facade by zone writes facade-type zones; the acoustic check reports indoor noise', async ({ page }) => {
   await enter(page);
-  await page.locator('#g-vx > summary').click();
+  await openGroup(page, 'g-vx');
   const g = page.locator('#g-vx');
   await g.getByLabel(/Outdoor noise/).fill('72');
   await expect(g).toContainText(/Indoor noise \d+ dB\(A\)/);
@@ -736,4 +743,59 @@ test('mixed facade by zone writes facade-type zones; the acoustic check reports 
     await g.getByRole('button', { name: /Remove mixed zones/ }).click();
     await expect(g.getByRole('button', { name: /Remove mixed zones/ })).toHaveCount(0);
   }
+});
+
+test('manual control groups the panels in six sections; quick setup shows the type variation', async ({ page }) => {
+  await enter(page);
+  const titles = await page.locator('.rail-left > details.main > summary').allTextContents();
+  expect(titles).toEqual([
+    'Quick setup & presets',
+    'Site, climate & context',
+    'Massing & envelope',
+    'Facade system & components',
+    'Pattern, panel & material',
+    'Simulation, comfort & optimization',
+  ]);
+  // no icons in the six headers
+  await expect(page.locator('.rail-left > details.main > summary svg')).toHaveCount(0);
+  // every old group id is still there
+  for (const id of [
+    'g-quick',
+    'g-loc',
+    'g-wind',
+    'g-ctx',
+    'g-base',
+    'g-bld',
+    'g-type',
+    'g-vx',
+    'g-comp',
+    'g-addons',
+    'g-motif',
+    'g-var',
+    'g-xform',
+    'g-mat',
+    'g-comfort',
+    'g-perf',
+  ])
+    await expect(page.locator('#' + id)).toHaveCount(1);
+  // quick setup follows the type card that is picked
+  const quick = page.locator('#g-vx-quick');
+  await page
+    .locator('#g-quick')
+    .getByRole('button', { name: /^Egg-crate/ })
+    .click();
+  await expect(quick.locator('summary')).toHaveText('Variation & Optimize: Egg-Crate Brise-Soleil');
+  await expect(quick).toContainText('Fin depth, west side');
+  await page
+    .locator('#g-quick')
+    .getByRole('button', { name: /^Green wall/ })
+    .click();
+  await expect(quick.locator('summary')).toHaveText('Variation & Optimize: Living Green Facade');
+  await expect(page.locator('#g-vx > summary')).toHaveText('Variation & Optimize: Living Green Facade');
+  // the two copies share their values
+  await quick.getByLabel('Massing response').fill('40');
+  await openGroup(page, 'g-vx');
+  await expect(page.locator('#g-vx').getByLabel('Massing response')).toHaveValue('40');
+  await quick.getByRole('button', { name: 'All variation settings' }).click();
+  await expect(page.locator('#g-system')).toHaveAttribute('open', '');
 });

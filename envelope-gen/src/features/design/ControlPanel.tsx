@@ -26,7 +26,7 @@ import {
 import { IfcImport } from './IfcImport';
 import { ALL_CITIES, CITY_SOURCE, cityIndex } from '../../core/data/cities';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import { Check, Group, PillTabs, Select, Slider, Sliders } from '../../components/ui';
+import { Check, Group, PillTabs, Section, Select, Slider, Sliders, useNested } from '../../components/ui';
 import { nearest } from '../../core/climate/irradiance';
 import { PRESETS } from '../../core/data/defaults';
 import {
@@ -74,7 +74,7 @@ import { ComponentsGroup } from './ComponentsGroup';
 import { PrecedentReport } from './PrecedentReport';
 import { rebuildFromPhoto } from '../../state/precedent';
 import { TypeThumb } from './TypeThumb';
-import { VariationOptimizeGroup } from './VariationOptimize';
+import { QuickVariation, VariationOptimizeGroup } from './VariationOptimize';
 import { drawMap } from '../../render/sunpath';
 
 const ic = (C: typeof Box) => <C size={18} strokeWidth={1.5} aria-hidden />;
@@ -119,6 +119,7 @@ export function ControlPanel() {
   const path = useUi((s) => s.path);
   const restricted = !!(path && PATH_GROUPS[path]);
   const G = (id: GroupId, node: ReactNode) => (visible(id) ? node : null);
+  if (path === 'manual') return <ManualLayout />;
   return (
     <aside className="rail-left" aria-label="Design controls">
       {restricted && (
@@ -145,34 +146,83 @@ export function ControlPanel() {
       {G('comp', <ComponentsGroup />)}
       {G('motif', <MotifGroup />)}
       {G('var', <VariationGroup />)}
-      {G(
-        'xform',
-        <Group title="Panel transforms" icon={ic(PenLine)} id="g-xform">
-          <p className="note">Click any panel in the Elevation view to rotate, scale, move or fold it individually.</p>
-          <Sliders defs={SL.TRANSFORMS} />
-        </Group>,
-      )}
-      {G(
-        'addons',
-        <Group title="Add-ons: fins, overhangs, planters" icon={ic(Layers)} id="g-addons">
-          <Sliders defs={SL.ADDONS} />
-        </Group>,
-      )}
+      {G('xform', <TransformsGroup />)}
+      {G('addons', <AddonsGroup />)}
       {G('ctx', <ContextGroup />)}
       {G('perf', <PerfModelGroup />)}
       {G('mat', <MaterialGroup />)}
-      {G(
-        'room',
-        <Group title="Room & daylight" icon={ic(SunMedium)} id="g-room">
-          <Sliders defs={SL.ROOM} />
-        </Group>,
-      )}
+      {G('room', <RoomGroup />)}
       {G('wind', <WindGroup />)}
     </aside>
   );
 }
 
+const TransformsGroup = () => (
+  <Group title="Panel transforms" icon={ic(PenLine)} id="g-xform">
+    <p className="note">Click any panel in the Elevation view to rotate, scale, move or fold it individually.</p>
+    <Sliders defs={SL.TRANSFORMS} />
+  </Group>
+);
+const AddonsGroup = () => (
+  <Group
+    title={useNested() ? 'Global add-ons: fins, overhangs, planters' : 'Add-ons: fins, overhangs, planters'}
+    icon={ic(Layers)}
+    id="g-addons"
+  >
+    <Sliders defs={SL.ADDONS} />
+  </Group>
+);
+const RoomGroup = () => (
+  <Group title="Room & daylight" icon={ic(SunMedium)} id="g-room">
+    <Sliders defs={SL.ROOM} />
+  </Group>
+);
+
+/**
+ * Manual control: the 17 groups regrouped into six sections that follow the design workflow (setup, site, massing,
+ * facade system, pattern, simulation). Every control and group id is kept; the old groups are sub-groups now.
+ */
+function ManualLayout() {
+  const simple = useUi((s) => s.simple);
+  const adv = (node: ReactNode) => (simple ? null : node);
+  return (
+    <aside className="rail-left" aria-label="Design controls">
+      <Section title="Quick setup & presets" id="g-quick" open>
+        <QuickSetup />
+      </Section>
+      <Section title="Site, climate & context" id="g-site">
+        <Location />
+        {adv(<WindGroup />)}
+        <ContextGroup />
+      </Section>
+      <Section title="Massing & envelope" id="g-massenv">
+        <BaseModel />
+        <BuildingEnvelope />
+      </Section>
+      <Section title="Facade system & components" id="g-system" open>
+        <FacadeTypeGroup />
+        <VariationOptimizeGroup />
+        {adv(<ComponentsGroup />)}
+        {adv(<AddonsGroup />)}
+      </Section>
+      <Section title="Pattern, panel & material" id="g-pattern">
+        {adv(<MotifGroup />)}
+        {adv(<PatternVariation />)}
+        <MaterialGroup />
+      </Section>
+      {!simple && (
+        <Section title="Simulation, comfort & optimization" id="g-sim">
+          <ComfortGroup />
+          <PerfModelGroup />
+          <GlobalOptimize />
+        </Section>
+      )}
+    </aside>
+  );
+}
+
 function QuickSetup() {
+  const nested = useNested();
   const ftype = useDesign((s) => s.params.ftype);
   const goal = useDesign((s) => s.params.goal);
   const glz = useDesign((s) => s.params.glz);
@@ -193,8 +243,8 @@ function QuickSetup() {
         `Done. OTTV ${M.ottv.toFixed(1)} W/m² (−${M.red.toFixed(0)} %), sDA ${M.sDA.toFixed(0)} %, glare DGP ${(M.dgp || 0).toFixed(0)} %.`,
       );
   };
-  return (
-    <Group title="Quick setup" icon={ic(Sparkles)} open id="g-quick">
+  const body = (
+    <>
       <span className="group-label">What do you want to design?</span>
       <div className="type-grid">
         {FACADE_TYPE_CARDS.map(([t, name, sub]) => (
@@ -211,6 +261,7 @@ function QuickSetup() {
           </button>
         ))}
       </div>
+      <QuickVariation />
       <Select label="What matters most?" value={goal} options={GOALS} onChange={(v) => change({ goal: v })} />
       <Select
         label="Glass"
@@ -259,11 +310,19 @@ function QuickSetup() {
           </button>
         ))}
       </div>
+    </>
+  );
+  return nested ? (
+    body
+  ) : (
+    <Group title="Quick setup" icon={ic(Sparkles)} open id="g-quick">
+      {body}
     </Group>
   );
 }
 
 function Location() {
+  const nested = useNested();
   const S = useDesign((s) => s.params);
   const cvRef = useRef<HTMLCanvasElement>(null);
   const boxRef = useRef<HTMLDivElement>(null);
@@ -281,7 +340,7 @@ function Location() {
     change({ [k]: Math.max(-lim, Math.min(lim, x)), epw: null });
   };
   return (
-    <Group title="Location & climate" icon={ic(MapPin)} open id="g-loc">
+    <Group title="Location & climate" icon={ic(MapPin)} open={!nested || undefined} id="g-loc">
       <div className="two">
         <div className="field">
           <label className="field-label" htmlFor="lat">
@@ -385,24 +444,35 @@ function Location() {
         ]}
         onChange={(v) => change({ sfsrc: v })}
       />
-      <Select
-        label="Facade faces"
-        value={S.az}
-        options={ORIENTATION_KEYS.map((k) => [k, ORIENTATIONS[k]] as const)}
-        onChange={(v) => change({ az: v })}
-      />
-      <Sliders defs={SL.GEOMETRY} />
+      {!nested && <FacadeSize />}
     </Group>
   );
 }
 
+/** Orientation, size and window ratio of the facade. */
+function FacadeSize() {
+  const az = useDesign((s) => s.params.az);
+  return (
+    <>
+      <Select
+        label="Facade faces"
+        value={az}
+        options={ORIENTATION_KEYS.map((k) => [k, ORIENTATIONS[k]] as const)}
+        onChange={(v) => change({ az: v })}
+      />
+      <Sliders defs={SL.GEOMETRY} />
+    </>
+  );
+}
+
 function BaseModel() {
+  const nested = useNested();
   const [axis, setAxis] = useState<'x' | 'y' | 'z'>('z');
   const objRef = useRef<HTMLInputElement>(null);
   const objNote = useUi((s) => s.notes.obj);
   const massNote = useUi((s) => s.notes.mass);
-  return (
-    <Group title="Base model" icon={ic(Box)} id="g-base">
+  const source = (
+    <>
       <div className="row">
         <button type="button" className="btn small" onClick={() => useUi.getState().set({ outlineOpen: true })}>
           Draw outline
@@ -440,7 +510,10 @@ function BaseModel() {
         {objNote ||
           'Convex-hull outline of the projected mesh. .ifc files import directly (concave outlines kept); for .skp or .step, export to .obj first.'}
       </p>
-      <span className="group-label">Parametric massing (3D preview and wind/self-shade discounts)</span>
+    </>
+  );
+  const massing = (
+    <>
       <Sliders defs={SL.MASSING} />
       <div className="row">
         <button type="button" className="btn small" onClick={resetMassing}>
@@ -468,15 +541,36 @@ function BaseModel() {
       <p className="note">
         Source: Aerodynamic Modifications to the Shape of Buildings, Asian Journal of Civil Engineering.
       </p>
+    </>
+  );
+  if (nested)
+    return (
+      <>
+        <Group title="Base model & dimensions" id="g-base" open>
+          {source}
+          <FacadeSize />
+          <Sliders defs={SL.ROOM} />
+        </Group>
+        <Group title="Parametric massing" id="g-massing">
+          {massing}
+        </Group>
+      </>
+    );
+  return (
+    <Group title="Base model" icon={ic(Box)} id="g-base">
+      {source}
+      <span className="group-label">Parametric massing (3D preview and wind/self-shade discounts)</span>
+      {massing}
     </Group>
   );
 }
 
 function BuildingEnvelope() {
+  const nested = useNested();
   const S = useDesign((s) => s.params);
   const g = glazingOf(S);
   return (
-    <Group title="Building & envelope" icon={ic(Building2)} id="g-bld" open>
+    <Group title="Envelope & sub-frame" icon={ic(Building2)} id="g-bld" open={!nested || undefined}>
       <PillTabs
         small
         label="Envelope mode"
@@ -531,6 +625,7 @@ function ComfortGroup() {
 }
 
 function FacadeTypeGroup() {
+  const nested = useNested();
   const S = useDesign((s) => s.params);
   const simple = useUi((s) => s.simple);
   const kplay = useUi((s) => s.kplay);
@@ -547,7 +642,7 @@ function FacadeTypeGroup() {
     if (out?.message) useUi.getState().note('kn', out.message);
   };
   return (
-    <Group title="Facade type & kinetic" icon={ic(Shapes)} open id="g-type">
+    <Group title="Typology & kinetic settings" icon={ic(Shapes)} open id="g-type">
       {!simple && (
         <>
           <div className="type-grid">
@@ -566,9 +661,10 @@ function FacadeTypeGroup() {
           <p className="note">{FACADE_TYPE_DESC[S.ftype]}</p>
         </>
       )}
-      <p className="note">0° = closed, 90° = open. Click a blade in Elevation to offset its angle or depth.</p>
+      {nested && <Slider def={ANGLE} />}
       {S.ftype === 'kin' && (
         <>
+          <p className="note">0° = closed, 90° = open. Click a blade in Elevation to offset its angle or depth.</p>
           {sel('Blade shape', 'kshape', [
             ['motif', 'Follow the motif library (circle, hexagon, leaf, cross, Voronoi, folded, mixed…)'],
             ['rect', 'Rectangle (classic louver)'],
@@ -663,13 +759,21 @@ function FacadeTypeGroup() {
   );
 }
 
+const ANGLE = SL.MOTIF.find((d) => d.k === 'angle')!;
+
 function MotifGroup() {
+  const nested = useNested();
   const S = useDesign((s) => s.params);
   const imgNote = useUi((s) => s.notes.img);
   const precedent = useUi((s) => s.path === 'precedent');
   const ref = useRef<HTMLInputElement>(null);
   return (
-    <Group title="Motif library" icon={ic(Palette)} id="g-motif" open={precedent || undefined}>
+    <Group
+      title={nested ? 'Motif & module' : 'Motif library'}
+      icon={ic(Palette)}
+      id="g-motif"
+      open={precedent || undefined}
+    >
       <Select
         label="Motif"
         value={S.motif}
@@ -717,7 +821,7 @@ function MotifGroup() {
         The photo or sketch is split into zones from dark to light. Each zone gets its own opening density, so the
         panels follow the light and dark areas of the image. Everything runs in your browser; nothing is uploaded.
       </p>
-      <Sliders defs={SL.MOTIF} />
+      <Sliders defs={nested ? SL.MOTIF.filter((d) => d.k !== 'angle') : SL.MOTIF} />
       <Select
         label="Panel size (market formats)"
         value={S.panel?.label ?? 'free'}
@@ -777,6 +881,66 @@ function VariationGroup() {
   );
 }
 
+const GLOBAL_WEIGHTS = new Set(['aes', 'imgw']);
+
+/** Manual layout: pattern variation sliders, the density gradient and the panel transforms. */
+function PatternVariation() {
+  const gdir = useDesign((s) => s.params.gdir);
+  return (
+    <Group title="Variation & transforms" id="g-var">
+      <Sliders defs={SL.VARIATION.filter((d) => !GLOBAL_WEIGHTS.has(d.k))} />
+      <Select
+        label="Density gradient (denser at…)"
+        value={gdir}
+        options={[
+          ['none', 'Uniform'],
+          ['right', 'Right edge'],
+          ['left', 'Left edge'],
+          ['top', 'Top'],
+          ['bottom', 'Bottom'],
+        ]}
+        onChange={(v) => change({ gdir: v })}
+      />
+      <span className="group-label" id="g-xform">
+        Panel transforms
+      </span>
+      <p className="note" style={{ margin: 0 }}>
+        Click a panel in the Elevation view to rotate, scale, move or fold it on its own.
+      </p>
+      <Sliders defs={SL.TRANSFORMS} />
+    </Group>
+  );
+}
+
+/** Manual layout: the optimiser over the whole design, its aesthetic and image weights, and the seed. */
+function GlobalOptimize() {
+  const useBo = useMl((s) => s.useBo);
+  const optn = useUi((s) => s.notes.optn);
+  const job = async (label: string, kind: 'seedShuffle' | 'optimize') => {
+    record();
+    const out = kind === 'optimize' ? await runJob(label, { kind, useBo }) : await runJob(label, { kind });
+    if (out?.message) useUi.getState().note('optn', out.message);
+  };
+  return (
+    <Group title="Global optimization" id="g-opt">
+      <Sliders defs={SL.VARIATION.filter((d) => GLOBAL_WEIGHTS.has(d.k))} />
+      <div className="row">
+        <button
+          type="button"
+          className="btn small primary"
+          onClick={() => void job('Optimize for performance', 'optimize')}
+        >
+          Optimize for performance
+        </button>
+        <button type="button" className="btn small" onClick={() => void job('Shuffle seed', 'seedShuffle')}>
+          Shuffle seed
+        </button>
+      </div>
+      {optn && <p className="note">{optn}</p>}
+    </Group>
+  );
+}
+
 function ContextGroup() {
   const useOsm = useDesign((s) => s.params.useOsm);
   const osmNote = useUi((s) => s.notes.osm);
@@ -826,10 +990,15 @@ function ContextGroup() {
 }
 
 function PerfModelGroup() {
+  const nested = useNested();
   const hourly = useDesign((s) => s.params.hourly);
   const perFloor = useDesign((s) => !!s.params.perFloor);
   return (
-    <Group title="Detailed performance model" icon={ic(CloudSun)} id="g-perf">
+    <Group
+      title={nested ? 'Detailed performance & economics' : 'Detailed performance model'}
+      icon={ic(CloudSun)}
+      id="g-perf"
+    >
       <Check label="Hourly thermal + daylight simulation" checked={hourly} onChange={(v) => change({ hourly: v })} />
       <Check
         label="Per-floor detail (slower)"

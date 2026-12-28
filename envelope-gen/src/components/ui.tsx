@@ -1,5 +1,5 @@
 import { ChevronDown, X } from 'lucide-react';
-import { Component, useEffect, useId, useLayoutEffect, useRef, type ReactNode } from 'react';
+import { Component, createContext, useContext, useEffect, useId, useLayoutEffect, useRef, type ReactNode } from 'react';
 import type { DesignParams } from '../core/types';
 import { beginEdit, commitEdit } from '../state/actions';
 import { useDesign, useUi } from '../state/stores';
@@ -195,6 +195,10 @@ export function NavPills<T extends string>({
   );
 }
 
+/** Inside one of the six main sections (manual layout) every Group renders as a compact sub-group without its icon. */
+export const NestedGroups = createContext(false);
+export const useNested = (): boolean => useContext(NestedGroups);
+
 /** Accordion control group (legacy `details.acc`, emoji removed). */
 export function Group({
   title,
@@ -209,16 +213,48 @@ export function Group({
   children: ReactNode;
   id?: string;
 }) {
+  const sub = useNested();
   return (
-    <details className="group" open={open} id={id}>
+    <details className={sub ? 'group sub' : 'group'} open={open} id={id}>
       <summary>
-        {icon}
+        {!sub && icon}
         {title}
         <ChevronDown className="chev" size={16} strokeWidth={1.5} aria-hidden />
       </summary>
       <div className="group-body">{children}</div>
     </details>
   );
+}
+
+/** One of the six main sections of the manual layout: plain text header, sub-groups inside. */
+export function Section({
+  title,
+  open,
+  children,
+  id,
+}: {
+  title: string;
+  open?: boolean;
+  children: ReactNode;
+  id: string;
+}) {
+  return (
+    <details className="group main" open={open} id={id}>
+      <summary>{title}</summary>
+      <div className="group-body">
+        <NestedGroups.Provider value={true}>{children}</NestedGroups.Provider>
+      </div>
+    </details>
+  );
+}
+
+/** Open a group and every section around it (help links, tests). */
+export function revealGroup(id: string): HTMLDetailsElement | null {
+  const el = document.getElementById(id);
+  if (!(el instanceof HTMLDetailsElement)) return null;
+  for (let d: Element | null = el; d; d = d.parentElement?.closest('details') ?? null)
+    if (d instanceof HTMLDetailsElement) d.open = true;
+  return el;
 }
 
 export function Card({

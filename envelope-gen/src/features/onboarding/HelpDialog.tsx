@@ -1,4 +1,4 @@
-import { Dialog } from '../../components/ui';
+import { Dialog, revealGroup } from '../../components/ui';
 import { go } from '../../state/actions';
 import { useUi, type Section } from '../../state/stores';
 
@@ -37,8 +37,7 @@ export function HelpDialog() {
                 go(sec);
                 if (id)
                   setTimeout(() => {
-                    const el = document.getElementById(id);
-                    if (el instanceof HTMLDetailsElement) el.open = true;
+                    const el = revealGroup(id);
                     el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
                   }, 120);
               }}

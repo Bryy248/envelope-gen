@@ -3,7 +3,7 @@ import { clamp, R } from '../../lib/math';
 import type { Ctx } from '../context';
 import { synthS } from '../climate/sun';
 import { kap, kinGlobal } from '../geometry/facade';
-import { kinVx } from '../variation/kin';
+import { kinVx, kinVxS, type KinVx } from '../variation/kin';
 import type { BlockFn, Build, DesignParams, KinArrays, SunHour } from '../types';
 
 export function kinArr(Bk: Build): KinArrays {
@@ -50,6 +50,32 @@ export function kinMix(
   return { fb: fb / a.n, fd: fd / a.n, tm: tm / a.n };
 }
 
+/** v5: zone index of each live blade, cached on the blade arrays. */
+function zoneIndex(Bk: Build, kv: KinVx): KinArrays {
+  const a = kinArr(Bk);
+  if (!a.zi) a.zi = Int8Array.from(Bk.cells.filter((q) => !q.out).map((q) => kv.zoneOf(q.y)));
+  return a;
+}
+
+/** v5: blade mix for one hour with per-zone angles and the hours flattened by wind. */
+function kinMixVx(
+  S: DesignParams,
+  Bk: Build,
+  kv: KinVx,
+  r: SunHour,
+  blk: BlockFn | null | undefined,
+  phi: number,
+  ap: number,
+): { fb: number; fd: number; tm: number } {
+  zoneIndex(Bk, kv);
+  const tz = kv.angles(r as SunHour & { dni: number; dhi: number; ghi: number }, blk),
+    m = kinMix(S, Bk, 0, phi, ap, tz);
+  if (kv.pFlatMean <= 1e-4) return m;
+  const f = kinMix(S, Bk, 90, phi, ap),
+    p = kv.pFlatMean;
+  return { fb: (1 - p) * m.fb + p * f.fb, fd: (1 - p) * m.fd + p * f.fd, tm: (1 - p) * m.tm + p * f.tm };
+}
+
 export function kinAnnual(
   ctx: Ctx,
   Bk: Build,
@@ -63,10 +89,6 @@ export function kinAnnual(
     ST = S.epw ? ctx.KSTRIDE : 1,
     ap = kap(S),
     kv = kinVx(ctx, kinGlobal);
-  if (kv && !a.zi) {
-    const live = Bk.cells.filter((q) => !q.out);
-    a.zi = Int8Array.from(live.map((q) => kv.zoneOf(q.y)));
-  }
   let num = 0,
     den = 0,
     tsum = 0,
@@ -80,15 +102,9 @@ export function kinAnnual(
       beam = blk && blk(r) ? 0 : Math.max(0, Math.cos(r.al) * cs) * r.dni,
       dif = 0.5 * r.dhi + 0.1 * r.ghi,
       phi = cs > 0 ? Math.min(90, Math.atan(Math.tan(r.al) / cs) / R) : 0,
-      tz = kv ? kv.angles(r as SunHour & { dni: number; dhi: number; ghi: number }, blk) : undefined,
-      tg = tz ? 0 : kinGlobal(S, r.al, r.az, r.dni, r.dhi, r.ghi, blk);
-    let m = kinMix(S, Bk, tg, phi, ap, tz);
-    if (kv && kv.pFlatMean > 1e-4) {
-      // v5: hours with the blades flattened by wind
-      const f = kinMix(S, Bk, 90, phi, ap),
-        p = kv.pFlatMean;
-      m = { fb: (1 - p) * m.fb + p * f.fb, fd: (1 - p) * m.fd + p * f.fd, tm: (1 - p) * m.tm + p * f.tm };
-    }
+      m = kv
+        ? kinMixVx(S, Bk, kv, r, blk, phi, ap)
+        : kinMix(S, Bk, kinGlobal(S, r.al, r.az, r.dni, r.dhi, r.ghi, blk), phi, ap);
     num += beam * (1 - m.fb) + dif * (1 - m.fd);
     den += beam + dif;
     tsum += m.tm * (beam + dif);
@@ -103,10 +119,16 @@ export function kinHour(
   r: SunHour,
   blk: BlockFn | null | undefined,
   Bk: Build,
+  /** v5: per-zone variation (from kinHourVx); absent = one angle for every blade */
+  kv?: KinVx | null,
 ): { fb: number; fd: number } {
   const cs = Math.cos(r.az - S.az * R),
     phi = cs > 0 ? Math.min(90, Math.atan(Math.tan(r.al) / cs) / R) : 0,
-    tg = kinGlobal(S, r.al, r.az, r.dni, r.dhi, r.ghi, blk),
-    m = kinMix(S, Bk, tg, phi, kap(S));
+    m = kv
+      ? kinMixVx(S, Bk, kv, r, blk, phi, kap(S))
+      : kinMix(S, Bk, kinGlobal(S, r.al, r.az, r.dni, r.dhi, r.ghi, blk), phi, kap(S));
   return { fb: m.fb, fd: m.fd };
 }
+
+/** v5: the kinetic variation for the hourly model (null without variation). */
+export const kinHourVx = (S: DesignParams): KinVx | null => kinVxS(S, kinGlobal);

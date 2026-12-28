@@ -6,7 +6,7 @@ import { synthHours } from '../climate/sun';
 import { MATERIALS } from '../data/tables';
 import { area } from '../geometry/basics';
 import type { BlockFn, Build, DesignParams, SunHour } from '../types';
-import { kinHour } from './kinetic';
+import { kinHour, kinHourVx } from './kinetic';
 
 export interface HourlyResult {
   ec: number;
@@ -47,6 +47,8 @@ export function hourlyRun(
   const sumDA = new Array<number>(40).fill(0),
     sumASE = new Array<number>(40).fill(0);
   const KL = Bk && Bk.kin ? Bk : null,
+    // v5: per-zone blade angles and wind flattening, the same as the instant and annual models
+    KV = KL && S.vx ? kinHourVx(S) : null,
     Fin = 0.2 * (0.5 + 0.5 * mt[2]) * (1 + 0.08 * Math.log10(mt[3] + 1)),
     tr = 1 - block0 + block0 * (1 - al) * Fin + block0 * al * 0.05,
     sc = SC0 * tr,
@@ -63,7 +65,7 @@ export function hourlyRun(
       beam = blocked ? 0 : Math.max(0, Math.cos(r.al) * Math.cos(r.az - S.az * R)) * r.dni,
       Ivert = beam + 0.5 * r.dhi + 0.1 * r.ghi,
       ta = r.ta != null ? r.ta : 28;
-    const KH = KL ? kinHour(S, r, blk, KL) : null,
+    const KH = KL ? kinHour(S, r, blk, KL, KV) : null,
       Qs =
         (KL
           ? SC0 * (beam * (1 - KH!.fb) + (0.5 * r.dhi + 0.1 * r.ghi) * (1 - KH!.fd)) * wwr * A

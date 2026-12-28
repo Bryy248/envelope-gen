@@ -2,7 +2,7 @@
 // optimiser weights and the governing safety factor. Values live in the optional `params.vx`.
 import { SlidersHorizontal } from 'lucide-react';
 import { useId } from 'react';
-import { Check, Group, Select, Status } from '../../components/ui';
+import { Check, Group, NestedGroups, revealGroup, Select, Status } from '../../components/ui';
 import { FACADE_TYPE_NAMES, MOTIFS, MOTIF_KEYS } from '../../core/data/tables';
 import { VX_DEFAULTS, VX_SHARED, VX_TYPE, type VxDef, type VxParams } from '../../core/variation/params';
 import { MOD } from '../../core/variation/typology';
@@ -125,7 +125,33 @@ function TypeExtras() {
   return null;
 }
 
+/** The full group (Facade system section, or its own group in the other layouts). */
 export function VariationOptimizeGroup() {
+  const ftype = useDesign((s) => s.params.ftype);
+  return (
+    <Group
+      title={`Variation & Optimize: ${FACADE_TYPE_NAMES[ftype]}`}
+      icon={<SlidersHorizontal size={18} strokeWidth={1.5} aria-hidden />}
+      id="g-vx"
+    >
+      <VxControls />
+    </Group>
+  );
+}
+
+/** Quick setup: the variation of the type just picked, with the sliders that matter most. */
+export function QuickVariation() {
+  const ftype = useDesign((s) => s.params.ftype);
+  return (
+    <NestedGroups.Provider value={true}>
+      <Group title={`Variation & Optimize: ${FACADE_TYPE_NAMES[ftype]}`} id="g-vx-quick" open>
+        <VxControls compact />
+      </Group>
+    </NestedGroups.Provider>
+  );
+}
+
+function VxControls({ compact = false }: { compact?: boolean }) {
   const S = useDesign((s) => s.params);
   const firm = useResult((s) => s.M?.firm);
   const ac = useResult((s) => s.M?.acoustic);
@@ -154,38 +180,40 @@ export function VariationOptimizeGroup() {
     const out = await runJob('Optimize ' + FACADE_TYPE_NAMES[S.ftype], { kind: 'vxOptimize' });
     if (out?.message) useUi.getState().note('vx', out.message);
   };
+  // the full group exists in the manual and import layouts (restricted start paths show Quick setup only)
+  const path = useUi((s) => s.path);
+  const hasFull = !path || path === 'manual' || path === 'import';
+  const shared = compact ? VX_SHARED.filter((d) => d.k === 'mass' || d.k === 'smooth') : VX_SHARED;
   return (
-    <Group
-      title={`Variation & Optimize: ${FACADE_TYPE_NAMES[S.ftype]}`}
-      icon={<SlidersHorizontal size={18} strokeWidth={1.5} aria-hidden />}
-      id="g-vx"
-    >
+    <>
       <p className="note" style={{ marginTop: 0 }}>
-        The facade is split into zones (bands of floors). Each zone can take its own {what}, following how much sun it
-        gets after self-shading by the massing and neighbours. Smoothing blends neighbouring zones so the pattern flows
-        instead of stepping.
+        {compact
+          ? `Each band of floors can take its own ${what}, set by the sun it gets. Massing response turns this on.`
+          : `The facade is split into zones (bands of floors). Each zone can take its own ${what}, following how much sun it gets after self-shading by the massing and neighbours. Smoothing blends neighbouring zones so the pattern flows instead of stepping.`}
       </p>
       {!S.vx && (
         <p className="note">
           Variation is off for this design: results are exactly as before. Move any slider to turn it on.
         </p>
       )}
-      <Select
-        label="Building use (indoor noise target, library tag)"
-        value={use}
-        options={[
-          ['office', 'Office'],
-          ['residential', 'Residential'],
-          ['school', 'School'],
-          ['retail', 'Retail'],
-          ['hospital', 'Hospital'],
-        ]}
-        onChange={(v) => {
-          record();
-          setVx({ use: v });
-        }}
-      />
-      {VX_SHARED.map((d) => (
+      {!compact && (
+        <Select
+          label="Building use (indoor noise target, library tag)"
+          value={use}
+          options={[
+            ['office', 'Office'],
+            ['residential', 'Residential'],
+            ['school', 'School'],
+            ['retail', 'Retail'],
+            ['hospital', 'Hospital'],
+          ]}
+          onChange={(v) => {
+            record();
+            setVx({ use: v });
+          }}
+        />
+      )}
+      {shared.map((d) => (
         <VxSlider key={d.k} def={d} />
       ))}
       <span className="group-label">{FACADE_TYPE_NAMES[S.ftype]}</span>
@@ -193,7 +221,7 @@ export function VariationOptimizeGroup() {
       {design.map((d) => (
         <VxSlider key={d.k} def={d} />
       ))}
-      {weights.length > 0 && (
+      {!compact && weights.length > 0 && (
         <>
           <span className="group-label">Weights in Optimize this type</span>
           <p className="note" style={{ margin: 0 }}>
@@ -216,7 +244,7 @@ export function VariationOptimizeGroup() {
           </span>
         </p>
       )}
-      {ac && (
+      {!compact && ac && (
         <p className="row" style={{ gap: 6, margin: '8px 0' }}>
           Indoor noise {ac.inside.toFixed(0)} dB(A) (outdoor {ac.out} − Rw {ac.rw.toFixed(0)})
           <Status level={ac.inside <= ac.target ? 'g' : 'r'} text={ac.inside <= ac.target ? 'OK' : `> ${ac.target}`} />
@@ -246,13 +274,23 @@ export function VariationOptimizeGroup() {
             Remove mixed zones ({mixed})
           </button>
         )}
-        {S.vx && (
+        {!compact && S.vx && (
           <button type="button" className="btn small" onClick={() => change({ vx: undefined })}>
             Turn variation off
           </button>
         )}
+        {compact && hasFull && (
+          <button
+            type="button"
+            className="btn small"
+            title="Zones, structural wind, noise check and optimiser weights"
+            onClick={() => revealGroup('g-vx')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+          >
+            All variation settings
+          </button>
+        )}
       </div>
       {note && <p className="note">{note}</p>}
-    </Group>
+    </>
   );
 }
