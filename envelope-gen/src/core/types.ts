@@ -125,6 +125,8 @@ export interface DesignParams {
   wsrc?: 'year' | 'month' | 'hour';
   /** v4 studio date as day of year (absent = the design day of `mon`) */
   doy?: number;
+  /** v5: per-type variation parameters (spec v5); absent = legacy behaviour */
+  vx?: Partial<import('./variation/params').VxParams>;
   // Site
   lat: number;
   lon: number;
@@ -305,6 +307,8 @@ export interface Cell {
   jit?: number;
   theta?: number;
   cur?: number;
+  /** v5 easing velocity of the blade animation */
+  kv?: number;
   open0?: number;
   hv?: number;
   wv?: number;
@@ -322,6 +326,8 @@ export interface KinArrays {
   o: Float64Array;
   jt: Float64Array;
   kw: Float64Array;
+  /** v5 zone index per blade (variation) */
+  zi?: Int8Array;
 }
 
 /** Result of `build()`: panel geometry. Legacy global `B`. */
@@ -480,6 +486,13 @@ export interface Metrics {
   hourly: boolean;
   /** v3 per-floor hourly detail */
   perFloor?: import('./physics/hourlyFloors').FloorResult[];
+  /** v5: per-zone results and the governing safety factor (only with S.vx) */
+  zones?: import('./variation/typology').ZoneResult[];
+  firm?: import('./variation/typology').FirmSummary;
+  /** v5 extra result rows of the perforated / kinetic variation */
+  vxRows?: FxRow[];
+  /** v5 outdoor-to-indoor noise check (only with S.vx and an outdoor level) */
+  acoustic?: import('./variation/acoustic').AcousticResult;
   massWindMit: number;
   massSelfShade: number;
   kin: { theta: number; T: number } | null;

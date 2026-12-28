@@ -5,6 +5,8 @@ import { ghiOf, hvOf, sunInc } from '../climate/irradiance';
 import { TYPOLOGY_NAMES, type NewTypology } from '../data/tables';
 import { area } from '../geometry/basics';
 import type { BlockFn, DesignParams, FxRow, Metrics } from '../types';
+import { vxOf } from '../variation/params';
+import { zonedTypology } from '../variation/typology';
 
 const sq = Math.sqrt;
 export const isFX = (S: DesignParams): S is DesignParams & { ftype: NewTypology } => S.ftype in TYPOLOGY_NAMES;
@@ -263,7 +265,15 @@ export function applyTypology(ctx: Ctx, r: Metrics, blkG: BlockFn | null | undef
     nf = nFl(S),
     fa = S.w * S.fd * nf,
     c: TypologyCtx = { A, wwr, nf, fa, blk: blkG, lat },
-    d = PH[S.ftype](ctx, r, c);
+    T = S.ftype;
+  let d: TypologyResult;
+  // v5: per-zone variation (absent = the legacy single evaluation)
+  if (vxOf(S)) {
+    const z = zonedTypology(ctx, r, T, A, wwr, () => PH[T](ctx, r, c));
+    d = z.d;
+    r.zones = z.zones;
+    r.firm = z.firm;
+  } else d = PH[T](ctx, r, c);
   {
     const K = { sh: S.kShade, cost: S.kCost, pv: S.kPV };
     d.s *= K.sh;

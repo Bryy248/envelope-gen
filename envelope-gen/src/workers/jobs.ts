@@ -25,6 +25,9 @@ import {
   type TuneMetric,
 } from '../core/optimize';
 import { packBuild, packMetrics, type PackedMetrics } from '../core/serialize';
+import { compareVariation, runOptimizeVx, type VxCompareRow } from '../core/variation/optimize';
+import { autoMixed } from '../core/variation/mixed';
+import type { FacadeType } from '../core/data/tables';
 import type { Build, DesignParams, ImageState, SunPos } from '../core/types';
 import { mulberry32 } from '../lib/math';
 
@@ -48,7 +51,10 @@ export type Job =
   | { kind: 'fix'; key: FixMetric; target: number; maxRounds: number; protect: boolean }
   | { kind: 'precedent'; labels: Record<number, PixelLabel>; floorH: number }
   | { kind: 'optComponents'; goal: CompGoal; limits: CompLimits; maxRounds: number; protect: boolean }
-  | { kind: 'catalog' };
+  | { kind: 'catalog' }
+  | { kind: 'vxOptimize' }
+  | { kind: 'vxCompare'; other: FacadeType | null }
+  | { kind: 'mixed' };
 
 export interface JobInput {
   S: DesignParams;
@@ -81,6 +87,7 @@ export interface JobOutput {
   precedent?: PrecedentResult;
   compOpt?: CompOptResult;
   catalog?: CatalogEntry[];
+  vxCompare?: VxCompareRow[];
 }
 
 /** `data` carries live points for jobs that chart their progress (fix). */
@@ -98,6 +105,8 @@ const EXPECTED: Partial<Record<Job['kind'], number>> = {
   sensitivity: 130,
   nsga: 181,
   surrogate: 70,
+  vxOptimize: 22,
+  vxCompare: 30,
 };
 
 export async function runJob(job: Job, input: JobInput, progress: Progress): Promise<JobOutput> {
@@ -135,6 +144,20 @@ export async function runJob(job: Job, input: JobInput, progress: Progress): Pro
       return done({ message: runOptimizeKinetic(ctx, { useBo: job.useBo }) });
     case 'compareTypes':
       return done({ message: compareTypes(ctx, { useBo: job.useBo }) });
+    case 'vxOptimize':
+      return done({ message: runOptimizeVx(ctx) });
+    case 'mixed':
+      ctx.onCalc = undefined;
+      return done({ message: autoMixed(ctx, undefined, (f) => progress(Math.min(0.99, f), 'Trying types per zone…')) });
+    case 'vxCompare':
+      return {
+        vxCompare: compareVariation(ctx, job.other, (S) => {
+          const c = createCtx({ ...S, ov: { ...S.ov } }, ctx.rng);
+          c.osm = ctx.osm;
+          c.xt = ctx.xt;
+          return c;
+        }),
+      };
     case 'massShuffle':
       return done({ message: shuffleMassing(ctx) });
     case 'seedShuffle':

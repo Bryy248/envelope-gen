@@ -2,12 +2,14 @@
 // camera presets and day/night sky (analysis-layer script). Geometry and materials are disposed on rebuild.
 import type { SunHours } from '../core/climate/sunHours';
 import * as THREE from 'three';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { clamp, R } from '../lib/math';
 import type { Ctx } from '../core/context';
 import { DESIGN_DAYS, MATERIALS } from '../core/data/tables';
 import { sunPos } from '../core/climate/sun';
 import { hash, inPoly, poly, spanAt } from '../core/geometry/basics';
 import { cellAt, egDep, etLc, framePolys, fxPolys, lattice, nearCell, origP, pvSel } from '../core/geometry/typology';
+import { paramAtS } from '../core/variation/typology';
 import { warpPoint } from '../core/geometry/massing';
 import { bladeGeometry, outlineShape, screenGeometry } from '../core/export/formats';
 import { isFX, nFl } from '../core/physics/typology';
@@ -217,7 +219,31 @@ export class Viewport3D {
     this.grp.position.set(0, 0, 0);
   }
 
+  /** v5 realistic preview: environment reflections, tone mapping and metal finishes */
+  private realistic = false;
+  private envTex: THREE.Texture | null = null;
+  setRealistic(on: boolean): void {
+    if (on === this.realistic) return;
+    this.realistic = on;
+    if (on && !this.envTex && !this.dead) {
+      const pm = new THREE.PMREMGenerator(this.r);
+      this.envTex = pm.fromScene(new RoomEnvironment(), 0.04).texture;
+      pm.dispose();
+    }
+    this.sc.environment = on ? this.envTex : null;
+    this.r.toneMapping = on ? THREE.ACESFilmicToneMapping : THREE.NoToneMapping;
+    this.r.toneMappingExposure = on ? 1.05 : 1;
+    this.r.outputEncoding = on ? THREE.sRGBEncoding : THREE.LinearEncoding;
+    if (this.last) this.update(this.last.ctx, this.last.kd);
+  }
+
   private mat(o: THREE.MeshStandardMaterialParameters): THREE.MeshStandardMaterial {
+    // v5 realistic: brushed metal reads as metal, other finishes keep their roughness
+    if (this.realistic && !o.transparent)
+      o =
+        (o.metalness ?? 0) >= 0.3
+          ? { ...o, metalness: 0.9, roughness: Math.min(o.roughness ?? 0.5, 0.35), envMapIntensity: 1.1 }
+          : { ...o, envMapIntensity: 0.6 };
     const m = new THREE.MeshStandardMaterial(o);
     if (this.clip) {
       m.clippingPlanes = this.clip;
@@ -707,7 +733,9 @@ export class Viewport3D {
         M_({ color: 0xe9eef5, roughness: 0.45, metalness: 0.35, flatShading: true, side: THREE.DoubleSide }),
         L.map((c) => {
           const q = nearCell(B, c.c[0], c.c[1]),
-            k = q ? 0.65 + 0.7 * (1 - q.o) : 1;
+            // v5: the zone's own depth (massing response)
+            zk = S.vx ? paramAtS(S, 'orDepth', c.c[1]) / Math.max(S.orDepth, 1e-6) : 1,
+            k = (q ? 0.65 + 0.7 * (1 - q.o) : 1) * zk;
           return { x: c.c[0], y: c.c[1], z: z0 + (dp * k) / 2, sz: k, rz: S.orGrid === 'dia' ? Math.PI / 4 : 0 };
         }),
         true,
@@ -1090,6 +1118,7 @@ export class Viewport3D {
 
   dispose(): void {
     this.clear();
+    this.envTex?.dispose();
     this.r.dispose();
     // Release the GL context now; browsers cap live contexts and drop the oldest otherwise.
     this.r.forceContextLoss();

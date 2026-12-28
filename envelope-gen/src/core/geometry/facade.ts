@@ -7,6 +7,9 @@ import { ctxBlock } from '../climate/irradiance';
 import { kmeans1D } from '../ml/kmeans';
 import type { BlockFn, Build, Cell, DesignParams, Poly, Pt } from '../types';
 import { ax, bbox, hash, inPoly, ng, parea, poly, spanAt, vn } from './basics';
+import { perfVx } from '../variation/perf';
+import { kinVx } from '../variation/kin';
+import { vxOf } from '../variation/params';
 
 const MIX = ['square', 'circle', 'hex', 'diamond', 'leaf', 'cross'] as const;
 
@@ -196,8 +199,12 @@ export function build(ctx: Ctx): Build {
       pw *= 1.1;
       ph *= 1.1;
     }
-  const r = Math.max(1, Math.round(S.h / (S.panel ? ph : m))),
-    Y = ax(seed, r, S.h, S.gv / 100, 2),
+  // v5: perforated variation (absent = legacy)
+  const pv = perfVx(ctx),
+    Sg: DesignParams = pv ? { ...S, gdir: pv.gdir } : S;
+  const r0 = Math.max(1, Math.round(S.h / (S.panel ? ph : m))),
+    r = pv ? pv.rows(r0) : r0,
+    Y = ax(seed, r, S.h, pv ? pv.gv : S.gv / 100, 2),
     sh: Poly[] = [],
     cells: Cell[] = [],
     rows: Cell[][] = [],
@@ -222,7 +229,7 @@ export function build(ctx: Ctx): Build {
     }
     const c = Math.max(1, Math.round(w0 / (S.panel ? pw : m)));
     maxc = Math.max(maxc, c);
-    const X = ax(seed, c, w0, S.gv / 100, 1),
+    const X = ax(seed, c, w0, pv ? pv.gv : S.gv / 100, 1),
       rowArr: Cell[] = [];
     for (let i = 0; i < c; i++) {
       const cw = X[i].l,
@@ -235,8 +242,11 @@ export function build(ctx: Ctx): Build {
         rowArr.push(cell);
         continue;
       }
-      let o =
-        dens(S, i, j, c, r) * (1 + sv * (hash(seed, i, j, 11) - 0.5) * 1.8) * (1 + cl * (vn(seed, x, y) - 0.5) * 1.8);
+      const gt = pv ? pv.zoneT(gradT(Sg, i, j, c, r)) : 0,
+        d0 = pv
+          ? clamp((S.open / 100) * (1 + (((gt - 0.5) * 2 * S.gstr * pv.gGain) / 100) * 0.8) * pv.mass(y), 0.08, 0.85)
+          : dens(S, i, j, c, r);
+      let o = d0 * (1 + sv * (hash(seed, i, j, 11) - 0.5) * 1.8) * (1 + cl * (vn(seed, x, y) - 0.5) * 1.8);
       if (S.img) {
         const I = S.img,
           idx = Math.min(I.h - 1, ((y / S.h) * I.h) | 0) * I.w + Math.min(I.w - 1, ((x / S.w) * I.w) | 0),
@@ -244,12 +254,13 @@ export function build(ctx: Ctx): Build {
         o *= 0.2 + 1.6 * (S.imginv ? 1 - rankv : rankv);
       }
       o = clamp(o, 0.06, 0.9);
+      if (pv) o = Math.max(0.06, Math.min(o, pv.cap(y, Math.max(cw, ch))));
       const a = clamp(
         (S.asp / 100) * (1 + sv * (hash(seed, i, j, 12) - 0.5) * 0.8) * (1 + cl * (vn(seed, y + 9, x) - 0.5) * 0.6),
         0.3,
         3,
       );
-      let Q = shape(S, S.motif, x, y, cw, ch, o, a, i, j);
+      let Q = shape(S, pv ? pv.motif(x, y, gt) : S.motif, x, y, cw, ch, o, a, i, j);
       const ov = S.ov[i + ',' + j] || {},
         rn = (k: number) => hash(seed, i, j, k) - 0.5,
         rot = (ov.rot || 0) + S.rot * 2 * rn(31),
@@ -484,15 +495,26 @@ export function kinPose(ctx: Ctx, Bk: Build, ease: boolean): void {
   const S = ctx.S,
     SUN = ctx.SUN;
   const I = designIrr(SUN),
-    tg = kinGlobal(S, SUN.al, SUN.az, I.dni, I.dhi, I.ghi, ctxBlock(ctx)),
-    ap = kap(S);
+    blk = ctxBlock(ctx),
+    kv = kinVx(ctx, kinGlobal),
+    // v5: per-zone angles, flattened where the design gust beats the threshold
+    za = kv ? kv.angles({ ...SUN, ...I }, blk).map((a, k) => (1.5 * kv.P.zones[k].v > kv.vx.knFlat ? 90 : a)) : null,
+    tg = za
+      ? za.reduce((a, v, k) => a + v * kv!.P.zones[k].share, 0)
+      : kinGlobal(S, SUN.al, SUN.az, I.dni, I.dhi, I.ghi, blk),
+    ap = kap(S),
+    ez = (vxOf(S)?.knEase ?? 0) / 100;
   let so = 0,
     sa = 0;
   Bk.sh = [];
   Bk.cells.forEach((q) => {
     if (q.out) return;
-    q.theta = kinThetaFor(S, q, tg);
-    q.cur = ease ? q.cur! + (q.theta - q.cur!) * 0.1 : q.theta;
+    q.theta = kinThetaFor(S, q, za ? za[kv!.zoneOf(q.y)] : tg);
+    if (ease && ez > 0) {
+      // v5 motion easing: a damped spring accelerates and settles instead of the constant-rate approach
+      q.kv = (q.kv ?? 0) * (1 - 0.3 * ez) + (q.theta - q.cur!) * 0.04 * ez;
+      q.cur = q.cur! + (1 - ez) * (q.theta - q.cur!) * 0.1 + q.kv;
+    } else q.cur = ease ? q.cur! + (q.theta - q.cur!) * 0.1 : q.theta;
     const th = q.cur,
       hv = Math.max(0.02, Math.min(q.ch, q.kw! * q.ch * Math.cos(th * R))),
       wv = q.cw * 0.88,

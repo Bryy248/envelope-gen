@@ -32,7 +32,11 @@ export function PairBars({ rows }: { rows: SavingsRow[] }) {
             <div className="pair-head">
               <b>{r.label}</b>
               <span className={'pair-delta ' + (d > 0 ? 'good' : d < 0 ? 'bad' : '')}>
-                {d === 0 ? 'no change' : `${d > 0 ? '−' : '+'}${fmt(Math.abs(pct), 0)} %`}
+                {d === 0
+                  ? 'no change'
+                  : r.bare
+                    ? `${d > 0 ? '−' : '+'}${fmt(Math.abs(pct), 0)} %`
+                    : `+${fmt(Math.abs(d), k)} ${r.unit}`}
               </span>
             </div>
             {(

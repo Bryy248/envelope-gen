@@ -669,3 +669,71 @@ test('the studio sun path shows the diagram and sun hours, and the view saves as
   ]);
   expect(dl.suggestedFilename()).toMatch(/-heat-sun\.png$/);
 });
+
+test('variation & optimize: zones follow the massing, report per zone and optimise the type', async ({ page }) => {
+  await enter(page);
+  await page
+    .getByRole('button', { name: /^Egg-crate/ })
+    .first()
+    .click();
+  await page.locator('#g-vx > summary').click();
+  const g = page.locator('#g-vx');
+  await expect(g).toContainText('Variation is off');
+  await g.getByLabel('Massing response').fill('80');
+  await expect(g).not.toContainText('Variation is off');
+  await expect(g).toContainText(/Safety factor \d/);
+  await page.getByRole('button', { name: 'Performance', exact: true }).click();
+  const card = page.locator('.card', { hasText: 'Per-zone results (variation)' });
+  await expect(card).toBeVisible({ timeout: 30_000 });
+  expect(await card.locator('tbody tr').count()).toBeGreaterThanOrEqual(3);
+  await expect(card).toContainText('Cell depth');
+  await page.getByRole('button', { name: 'Design', exact: true }).click();
+  if (!(await page.locator('#g-vx').evaluate((d) => (d as HTMLDetailsElement).open)))
+    await page.locator('#g-vx > summary').click();
+  await page.locator('#g-vx').getByRole('button', { name: 'Optimize this type' }).click();
+  await expect(page.locator('#g-vx')).toContainText(/Searched \d+ parameters|No better variation/, { timeout: 60_000 });
+  await page.locator('#g-vx').getByRole('button', { name: 'Turn variation off' }).click();
+  await expect(page.locator('#g-vx')).toContainText('Variation is off');
+});
+
+test('compare shows variation against the baseline; 3D can switch to realistic materials', async ({ page }) => {
+  await enter(page);
+  await page
+    .getByRole('button', { name: /^BIPV|^Solar BIPV/ })
+    .first()
+    .click();
+  await page.locator('#g-vx > summary').click();
+  await page.locator('#g-vx').getByLabel('Massing response').fill('60');
+  await page.getByRole('button', { name: 'Compare', exact: true }).click();
+  const card = page.locator('.card', { hasText: 'Variation vs baseline' });
+  await card.getByLabel('Also compare with').selectOption('origami');
+  await card.getByRole('button', { name: 'Compare variation' }).click();
+  await expect(card.locator('thead th')).toHaveCount(4, { timeout: 60_000 });
+  await expect(card).toContainText('Baseline (no variation)');
+  await expect(card).toContainText('Parametric Origami');
+  await page.getByRole('button', { name: 'Design', exact: true }).click();
+  await page
+    .getByRole('radio', { name: '3D' })
+    .or(page.getByRole('button', { name: '3D', exact: true }))
+    .first()
+    .click();
+  const pbr = page.getByLabel('Realistic materials');
+  await pbr.check();
+  await expect(pbr).toBeChecked();
+});
+
+test('mixed facade by zone writes facade-type zones; the acoustic check reports indoor noise', async ({ page }) => {
+  await enter(page);
+  await page.locator('#g-vx > summary').click();
+  const g = page.locator('#g-vx');
+  await g.getByLabel(/Outdoor noise/).fill('72');
+  await expect(g).toContainText(/Indoor noise \d+ dB\(A\)/);
+  await g.getByRole('button', { name: 'Mixed facade by zone' }).click();
+  await expect(g).toContainText(/Mixed facade:|stays single-type|Every zone does best/, { timeout: 60_000 });
+  const txt = (await g.textContent()) ?? '';
+  if (/Mixed facade:/.test(txt)) {
+    await expect(g.getByRole('button', { name: /Remove mixed zones/ })).toBeVisible();
+    await g.getByRole('button', { name: /Remove mixed zones/ }).click();
+    await expect(g.getByRole('button', { name: /Remove mixed zones/ })).toHaveCount(0);
+  }
+});

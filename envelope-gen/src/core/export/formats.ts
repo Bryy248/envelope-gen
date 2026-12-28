@@ -27,6 +27,22 @@ const FXL = (S: DesignParams) => 'FX_' + S.ftype.toUpperCase();
 const typologyPolys = (ctx: Ctx): FxPoly[] => (isFX(ctx.S) ? fxPolys(ctx) : []);
 
 // ------------------------------------------------------------------ DXF
+/** v5 zone table for fabrication: band position in mm, its own parameters, wind suction and safety factor. */
+export function zoneTable(S: DesignParams, M: Metrics): Record<string, number | string>[] {
+  return (M.zones ?? []).map((z) => ({
+    zone: z.k + 1,
+    y0_mm: Math.round(z.y0 * 1000),
+    y1_mm: Math.round(z.y1 * 1000),
+    width_mm: Math.round(S.w * 1000 * (z.share * (M.zones!.length || 1))),
+    facing_deg: +z.az.toFixed(1),
+    sun_exposure_pct: +(z.expo * 100).toFixed(1),
+    ...Object.fromEntries(Object.entries(z.params).map(([k, v]) => [k, +v.toFixed(2)])),
+    suction_kpa: +z.p.toFixed(3),
+    safety_factor: +z.sf.toFixed(2),
+    governs: z.sfWhat,
+  }));
+}
+
 export function dxfStr(ctx: Ctx): string {
   const S = ctx.S,
     B = ctx.B!;
@@ -49,6 +65,21 @@ export function dxfStr(ctx: Ctx): string {
   };
   if (isFX(S)) layer(FXL(S), fxPolys(ctx));
   layer('SUBFRAME', framePolys(S));
+  // v5: zone bands of the variation (one closed rectangle per zone)
+  const Z = ctx.M?.zones;
+  if (Z)
+    layer(
+      'ZONES',
+      Z.map((z) => ({
+        k: 'zone',
+        p: [
+          [0, S.h - z.y1],
+          [S.w, S.h - z.y1],
+          [S.w, S.h - z.y0],
+          [0, S.h - z.y0],
+        ],
+      })),
+    );
   return d;
 }
 
@@ -104,6 +135,7 @@ export function jsonStr(ctx: Ctx): string {
     1,
   );
   const o = JSON.parse(base) as Record<string, unknown>;
+  if (M.zones) o.zones = zoneTable(S, M);
   if (isFX(S) && M.fx) {
     o.typology = {
       type: S.ftype,
@@ -341,6 +373,12 @@ export function csvStr(ctx: Ctx, variants: Variant[] = []): string {
     const d = delta(r);
     s += `${q(r[0])},${typeof r[1] === 'number' ? r[1].toFixed(3) : r[1]},${r[2].toFixed(3)},${d[0] === '' ? '' : d[0].toFixed(3)},${d[1] === '' ? '' : d[1].toFixed(2)}\n`;
   });
+  if (M.zones) {
+    const zt = zoneTable(S, M),
+      cols = Object.keys(zt[0] ?? {});
+    s += '\nZONES (variation; mm from the bottom-left of the flat facade)\n' + cols.join(',') + '\n';
+    zt.forEach((r) => (s += cols.map((c) => q(String(r[c]))).join(',') + '\n'));
+  }
   const vs = variants.filter((v) => v.sel);
   if (vs.length) {
     s += '\nCOMPARISON\nMetric,' + vs.map((v) => q(v.name)).join(',') + '\n';

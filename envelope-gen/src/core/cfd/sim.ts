@@ -351,7 +351,18 @@ export class CfdSim {
       q[c * 3 + 1] = Math.round(F.uy[c] * k);
       q[c * 3 + 2] = Math.round(F.uz[c] * k);
     }
-    return { nx: G.nx, ny: G.ny, nz: G.nz, dx: G.dx, x0: G.x0, y0: G.y0, hmax: G.Hmax, q, scale, solid: G.solid.slice() };
+    return {
+      nx: G.nx,
+      ny: G.ny,
+      nz: G.nz,
+      dx: G.dx,
+      x0: G.x0,
+      y0: G.y0,
+      hmax: G.Hmax,
+      q,
+      scale,
+      solid: G.solid.slice(),
+    };
   }
 
   /** Vertical slice (3D only): axis 'x' runs along the facade at plan y = offset; 'y' runs across it at x = offset. */

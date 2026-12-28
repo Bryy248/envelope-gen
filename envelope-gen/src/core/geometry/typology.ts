@@ -5,6 +5,9 @@ import type { Ctx } from '../context';
 import type { NewTypology } from '../data/tables';
 import type { Build, Cell, DesignParams, Poly, Pt } from '../types';
 import { hash, inPoly, poly } from './basics';
+import { paramAtS } from '../variation/typology';
+import { vxOf } from '../variation/params';
+import { etSpanOf, sideDepth } from '../variation/hooks';
 
 const sq = Math.sqrt;
 const nFl = (S: DesignParams) => Math.max(1, Math.round(S.h / 3.2));
@@ -146,7 +149,11 @@ function attrG(S: DesignParams, x: number, y: number): number {
 /** Egg-crate cell depth at a point. Legacy `egDep`. */
 export const egDep = (S: DesignParams, B: Build | null, x: number, y: number): number => {
   const c = nearCell(B, x, y);
-  return (S.egDepth / 100) * (1 + (S.egAttr / 100) * (0.9 * attrG(S, x, y) - 0.45)) * (c ? 0.8 + 0.4 * (1 - c.o) : 1);
+  // v5: the zone's own depth (massing response); the base depth without variation
+  const vx = vxOf(S),
+    od = vx ? sideDepth(vx, S.az) : 0,
+    D = vx ? paramAtS(S, 'egDepth', y) * (od > 0 ? od / Math.max(S.egDepth, 1e-6) : 1) : S.egDepth;
+  return (D / 100) * (1 + (S.egAttr / 100) * (0.9 * attrG(S, x, y) - 0.45)) * (c ? 0.8 + 0.4 * (1 - c.o) : 1);
 };
 
 /** Cells covered by PV modules. Legacy `pvSel`. */
@@ -156,10 +163,18 @@ export function pvSel(S: DesignParams, B: Build): Set<string> {
       .map((q) => ({ k: q.i + ',' + q.j, s: 0.5 * hash(S.seed, q.i, q.j, 77) + 0.5 * q.o }))
       .sort((a, b) => a.s - b.s),
     n = Math.round((cs.length * S.bvCov) / 100);
+  // v5: with massing response each cell compares its rank with the coverage of its zone
+  const vx = vxOf(S);
+  if (vx && vx.mass > 0) {
+    const at = new Map(B.cells.map((q) => [q.i + ',' + q.j, q.y]));
+    return new Set(
+      cs.filter((x, i) => (i + 0.5) / cs.length < paramAtS(S, 'bvCov', at.get(x.k) ?? 0) / 100).map((x) => x.k),
+    );
+  }
   return new Set(cs.slice(0, n).map((x) => x.k));
 }
 
-export const etLc = (S: DesignParams): number => clamp(S.mod * 2.5, 1, 2.5);
+export const etLc = (S: DesignParams): number => etSpanOf(S, vxOf(S));
 export const origP = (S: DesignParams): number => clamp(S.mod * 1.6, 0.6, 1.4);
 
 export interface FxPoly {

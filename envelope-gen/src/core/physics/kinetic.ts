@@ -3,6 +3,7 @@ import { clamp, R } from '../../lib/math';
 import type { Ctx } from '../context';
 import { synthS } from '../climate/sun';
 import { kap, kinGlobal } from '../geometry/facade';
+import { kinVx } from '../variation/kin';
 import type { BlockFn, Build, DesignParams, KinArrays, SunHour } from '../types';
 
 export function kinArr(Bk: Build): KinArrays {
@@ -26,6 +27,8 @@ export function kinMix(
   tg: number,
   phi: number,
   ap: number,
+  /** v5: angle per zone, indexed by kinArr().zi */
+  tz?: number[],
 ): { fb: number; fd: number; tm: number } {
   const a = kinArr(Bk),
     c = S.kcl / 100,
@@ -34,7 +37,8 @@ export function kinMix(
     fd = 0,
     tm = 0;
   for (let i = 0; i < a.n; i++) {
-    let th = (cm ? (1 - c) * tg + c * 90 * a.o[i] : tg) + a.jt[i];
+    const g = tz && a.zi ? tz[a.zi[i]] : tg;
+    let th = (cm ? (1 - c) * g + c * 90 * a.o[i] : g) + a.jt[i];
     th = th < 0 ? 0 : th > 90 ? 90 : th;
     const kw = a.kw[i];
     const b = kw * Math.abs(Math.cos((th - phi) * R)) * (1 - ap),
@@ -57,7 +61,12 @@ export function kinAnnual(
   if (!a.n) return { block: 0.3, T: 0.7, theta: 45 };
   const Hs: SunHour[] = S.epw ? S.epw.d : synthS(lat === undefined ? S.lat : lat),
     ST = S.epw ? ctx.KSTRIDE : 1,
-    ap = kap(S);
+    ap = kap(S),
+    kv = kinVx(ctx, kinGlobal);
+  if (kv && !a.zi) {
+    const live = Bk.cells.filter((q) => !q.out);
+    a.zi = Int8Array.from(live.map((q) => kv.zoneOf(q.y)));
+  }
   let num = 0,
     den = 0,
     tsum = 0,
@@ -71,8 +80,15 @@ export function kinAnnual(
       beam = blk && blk(r) ? 0 : Math.max(0, Math.cos(r.al) * cs) * r.dni,
       dif = 0.5 * r.dhi + 0.1 * r.ghi,
       phi = cs > 0 ? Math.min(90, Math.atan(Math.tan(r.al) / cs) / R) : 0,
-      tg = kinGlobal(S, r.al, r.az, r.dni, r.dhi, r.ghi, blk),
-      m = kinMix(S, Bk, tg, phi, ap);
+      tz = kv ? kv.angles(r as SunHour & { dni: number; dhi: number; ghi: number }, blk) : undefined,
+      tg = tz ? 0 : kinGlobal(S, r.al, r.az, r.dni, r.dhi, r.ghi, blk);
+    let m = kinMix(S, Bk, tg, phi, ap, tz);
+    if (kv && kv.pFlatMean > 1e-4) {
+      // v5: hours with the blades flattened by wind
+      const f = kinMix(S, Bk, 90, phi, ap),
+        p = kv.pFlatMean;
+      m = { fb: (1 - p) * m.fb + p * f.fb, fd: (1 - p) * m.fd + p * f.fd, tm: (1 - p) * m.tm + p * f.tm };
+    }
     num += beam * (1 - m.fb) + dif * (1 - m.fd);
     den += beam + dif;
     tsum += m.tm * (beam + dif);

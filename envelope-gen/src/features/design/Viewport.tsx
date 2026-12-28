@@ -122,6 +122,15 @@ export function Viewport() {
     v.setSunHours(studio && stab === 'sun' ? sunH : null, sunLut);
   }, [sunH, stab, studio, sunLut]);
 
+  // v5 realistic preview (PBR), remembered per browser
+  const [pbr, setPbr] = useState(() => {
+    try {
+      return localStorage.getItem('envgen_pbr') === '1';
+    } catch {
+      return false;
+    }
+  });
+
   useLayoutEffect(() => {
     const el = wrap2.current;
     if (!el) return;
@@ -171,6 +180,14 @@ export function Viewport() {
       v3.current = null;
     }
   }, [show3d]);
+  useEffect(() => {
+    v3.current?.setRealistic(pbr && !studio);
+    try {
+      localStorage.setItem('envgen_pbr', pbr ? '1' : '0');
+    } catch {
+      /* storage unavailable: keep it for this session */
+    }
+  }, [pbr, studio, show3d]);
 
   // v4 studio: dark scene, compass and sun path, camera over the whole CFD domain
   const domainL = cfd.frame ? cfd.frame.grid.nx * cfd.frame.grid.dx : null;
@@ -346,6 +363,7 @@ export function Viewport() {
           onChange={(d) => setView(d, kind)}
         />
         <Check label="2D + 3D together" checked={split} onChange={(v) => useDesign.getState().set({ split: v })} />
+        {show3d && <Check label="Realistic materials" checked={pbr} onChange={setPbr} />}
         <button
           type="button"
           className="btn small primary"

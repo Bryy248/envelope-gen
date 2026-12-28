@@ -2,6 +2,7 @@ import { Download, FolderOpen, Plus, Trash2, Upload } from 'lucide-react';
 import { useRef } from 'react';
 import { Card, Check } from '../../components/ui';
 import {
+  applyVariationPreset,
   exportLibrary,
   importLibrary,
   openVariant,
@@ -59,6 +60,16 @@ export default function LibraryPage() {
                 <button type="button" className="btn small" onClick={() => openVariant(i)}>
                   <FolderOpen size={16} strokeWidth={1.5} /> Open
                 </button>
+                {v.P.vx && (
+                  <button
+                    type="button"
+                    className="btn small"
+                    title="Use this variant's facade type and variation settings on the current site"
+                    onClick={() => applyVariationPreset(i)}
+                  >
+                    Use as preset
+                  </button>
+                )}
                 <button
                   type="button"
                   className="btn small icon"

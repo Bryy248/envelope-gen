@@ -74,6 +74,7 @@ import { ComponentsGroup } from './ComponentsGroup';
 import { PrecedentReport } from './PrecedentReport';
 import { rebuildFromPhoto } from '../../state/precedent';
 import { TypeThumb } from './TypeThumb';
+import { VariationOptimizeGroup } from './VariationOptimize';
 import { drawMap } from '../../render/sunpath';
 
 const ic = (C: typeof Box) => <C size={18} strokeWidth={1.5} aria-hidden />;
@@ -84,6 +85,7 @@ type GroupId =
   | 'bld'
   | 'comfort'
   | 'type'
+  | 'vx'
   | 'comp'
   | 'motif'
   | 'var'
@@ -139,6 +141,7 @@ export function ControlPanel() {
       {G('bld', <BuildingEnvelope />)}
       {G('comfort', <ComfortGroup />)}
       {G('type', <FacadeTypeGroup />)}
+      {G('vx', <VariationOptimizeGroup />)}
       {G('comp', <ComponentsGroup />)}
       {G('motif', <MotifGroup />)}
       {G('var', <VariationGroup />)}

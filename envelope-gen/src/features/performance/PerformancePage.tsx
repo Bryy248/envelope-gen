@@ -6,6 +6,7 @@ import { GroundTruthPanel } from './GroundTruthPanel';
 import { ReportCard } from '../report/ReportCard';
 import { ComplianceCard, ModelNotesCard, Uncertainty } from './ModelQuality';
 import { PerFloorCard } from './PerFloorCard';
+import { ZoneCard } from './ZoneCard';
 import { OttvTrend } from '../design/OttvTrend';
 import { MATERIALS, ORIENTATIONS } from '../../core/data/tables';
 import { nearest } from '../../core/climate/irradiance';
@@ -547,6 +548,11 @@ export default function PerformancePage() {
               {M.perFloor && (
                 <div style={{ marginTop: 16 }}>
                   <PerFloorCard floors={M.perFloor} />
+                </div>
+              )}
+              {M.zones && M.firm && (
+                <div style={{ marginTop: 16 }}>
+                  <ZoneCard zones={M.zones} firm={M.firm} rows={M.vxRows} />
                 </div>
               )}
               <div className="cols-2" style={{ marginTop: 16 }}>

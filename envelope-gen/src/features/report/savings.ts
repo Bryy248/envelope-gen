@@ -1,6 +1,7 @@
 // Savings: bare glazing vs the designed facade — shared by the Savings page, its report and the full report.
 import { ASSUMPTIONS } from '../../core/physics/ottv';
 import type { DesignParams, Metrics } from '../../core/types';
+import { vxOf } from '../../core/variation/params';
 
 export interface SavingsInputs {
   /** electricity tariff in the display currency per kWh */
@@ -69,7 +70,26 @@ export function savingsOf(S: DesignParams, M: Metrics, o: SavingsInputs): Saving
     },
     { key: 'ottv', label: 'OTTV', unit: 'W/m²', bare: M.base, facade: M.ottv },
   ];
-  const yearly = (M.ec0 + M.L0 - (M.ec + M.L1)) * o.tariff,
+  // v5: with variation on, running costs of the type (irrigation water, actuators) and PV count in the savings
+  const vx = vxOf(S),
+    rowv = (re: RegExp) => [...(M.fx?.rows ?? []), ...(M.vxRows ?? [])].find((r) => re.test(r[0]))?.[1] ?? 0,
+    water = vx ? rowv(/Irrigation water per year/) : 0,
+    act = vx ? rowv(/Actuator energy/) + rowv(/Blower electricity/) : 0,
+    pv = vx ? (M.pv ?? 0) : 0,
+    money = o.currency === 'IDR' ? o.fx : 1;
+  if (vx) {
+    if (water > 0) rows.push({ key: 'water', label: 'Irrigation water', unit: 'm³/yr', bare: 0, facade: water });
+    if (act > 0) rows.push({ key: 'act', label: 'Actuator / blower electricity', unit: 'kWh/yr', bare: 0, facade: act });
+    if (pv > 0 || act > 0)
+      rows.push({
+        key: 'grid',
+        label: 'Grid electricity after PV',
+        unit: 'kWh/yr',
+        bare: M.ec0 + M.L0,
+        facade: Math.max(0, M.ec + M.L1 + act - pv),
+      });
+  }
+  const yearly = (M.ec0 + M.L0 - (M.ec + M.L1)) * o.tariff + (pv - act) * o.tariff - water * (vx?.waterP ?? 0) * money,
     capex = M.cost * (o.currency === 'IDR' ? o.fx : 1),
     cumulative = [-capex],
     discounted = [-capex];

@@ -11,6 +11,8 @@ import { applyDaylightGrid, dgp2 } from './daylight';
 import { calcBase } from './ottv';
 import { applyTypology } from './typology';
 import { windField } from './wind';
+import { baseZoneReport } from '../variation/base';
+import { acousticOf } from '../variation/acoustic';
 
 /** v2 layer: base result + glazing + daylight grid + typology. */
 function calcV2(ctx: Ctx, Bq: Build, sf0: number, lat: number, blkG: BlockFn | null | undefined): Metrics {
@@ -61,6 +63,8 @@ export function calc(ctx: Ctx, Bq: Build, sf0: number, lat: number, blkG?: Block
   const S = ctx.S;
   ctx.onCalc?.();
   const r = calcV3(ctx, Bq, sf0, lat, blkG);
+  // v5: per-zone report for the perforated and kinetic types (the v2 typologies fill it in applyTypology)
+  if (S.vx) baseZoneReport(ctx, Bq, r);
   try {
     r.dgp = dgp2(S, r, Bq);
     if (S.dgpMode === 'wienold') r.dgp = dgpWienold(ctx, r, Bq);
@@ -70,6 +74,7 @@ export function calc(ctx: Ctx, Bq: Build, sf0: number, lat: number, blkG?: Block
     const f = windField(ctx, r.Cp == null ? 0.5 : r.Cp, Bq && Bq.oavg != null ? Bq.oavg : 0.4);
     r.wpk = f.peak;
     r.wkpa = (0.5 * 1.2 * Math.pow(r.v || S.ws * 1.5, 2) * Math.abs(f.peak)) / 1000;
+    if (S.vx) r.acoustic = acousticOf(S, r) ?? undefined;
   } catch (e) {
     console.warn('ext3 calc', e);
   }

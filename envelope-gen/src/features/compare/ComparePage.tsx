@@ -6,6 +6,7 @@ import { compareAllTypes, record } from '../../state/actions';
 import { engine } from '../../state/engine';
 import { useDesign, useLibrary, useMl } from '../../state/stores';
 import { recomputeNow } from '../../state/engine';
+import { VariationCompare } from './VariationCompare';
 
 export default function ComparePage() {
   const vs = useLibrary((s) => s.variants).filter((v) => v.sel);
@@ -51,6 +52,8 @@ export default function ComparePage() {
         )}
         <p className="note">Highlighted cells are the best value in each row.</p>
       </Card>
+      <div style={{ height: 16 }} />
+      <VariationCompare />
       <div style={{ height: 16 }} />
       <Card
         title="Compare presets · all 8 facade types"

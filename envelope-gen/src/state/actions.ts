@@ -6,7 +6,15 @@ import { siteName } from './site';
 import type { Box6 } from '../core/context';
 import { parseEPW } from '../core/climate/epw';
 import { defaultParams, MASSING_DEFAULTS, PRESETS, switchFacadeType } from '../core/data/defaults';
-import { MATERIALS, MOTIFS, type FacadeType } from '../core/data/tables';
+import {
+  FACADE_TYPE_NAMES,
+  MATERIALS,
+  MOTIFS,
+  ORIENTATIONS,
+  type FacadeType,
+  type NewTypology,
+} from '../core/data/tables';
+import { TYML } from '../core/ml/doe';
 import { csvStr, dxfStr, jsonStr, objStr, panelCsv, pdfStr, svgStr } from '../core/export/formats';
 import type { Variant } from '../core/export/tables';
 import { zip, type ZipEntry } from '../core/export/zip';
@@ -423,7 +431,10 @@ export async function saveVariant(): Promise<void> {
     ...vs,
     {
       n,
-      name: `V${n} · ${MOTIFS[S.motif][0]} · ${MATERIALS[S.mat][0]}`,
+      // v5: a massing-aware design is named by its type and context so it can be reused as a preset
+      name: S.vx
+        ? `V${n} · ${FACADE_TYPE_NAMES[S.ftype]} · ${S.vx.use ?? 'office'} · ${ORIENTATIONS[S.az] ?? S.az + '°'} · lat ${S.lat.toFixed(0)}°`
+        : `V${n} · ${MOTIFS[S.motif][0]} · ${MATERIALS[S.mat][0]}`,
       P: persistableParams(S),
       oavg: B.oavg,
       M: { ...M },
@@ -431,6 +442,29 @@ export async function saveVariant(): Promise<void> {
     },
   ]);
   useUi.getState().toast(`Saved V${n}.`, 'good');
+}
+/** v5 preset: take a saved variant's facade type, its type parameters and variation settings, keep this site. */
+export function applyVariationPreset(i: number): void {
+  const v = useLibrary.getState().variants[i];
+  if (!v || !v.P.vx) return;
+  const keys = [
+    ...(TYML[v.P.ftype as NewTypology] ?? []).map((k) => k[0]),
+    'motif',
+    'mat',
+    'open',
+    'depth',
+    'kang',
+    'kadapt',
+    'kmode',
+    'kdepth',
+  ];
+  const patch: Record<string, unknown> = { ftype: v.P.ftype, vx: { ...v.P.vx } };
+  keys.forEach((k) => {
+    const val = (v.P as unknown as Record<string, unknown>)[k];
+    if (val !== undefined) patch[k] = val;
+  });
+  change(patch as Partial<DesignParams>);
+  useUi.getState().toast(`Applied the variation preset of ${v.name}.`, 'good');
 }
 export async function removeVariant(i: number): Promise<void> {
   const vs = useLibrary.getState().variants.slice();
