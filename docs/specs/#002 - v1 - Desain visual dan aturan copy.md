@@ -1,4 +1,8 @@
-# Spec desain Envelope Gen (design.md)
+# #002 · v1 · Desain visual dan aturan copy
+
+> **Nomor:** #002 · **Versi:** v1 · **Status:** Merged (23 Des 2026)  
+> **Nama lama:** `Spec desain Envelope Gen (design.md) (export).md` (label versi di dalam teks, mis. "v2" atau "v5", adalah label lama; lihat [registry](README.md)).  
+> **Dokumen hidup yang memuat hasilnya:** design.md (semua bagian).
 
 Dec 22, 2026 · @Brian Chang
 

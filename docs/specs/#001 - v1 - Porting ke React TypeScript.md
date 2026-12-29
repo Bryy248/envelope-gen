@@ -1,8 +1,12 @@
-# Spec porting Envelope Gen ke React TypeScript
+# #001 · v1 · Porting ke React TypeScript
+
+> **Nomor:** #001 · **Versi:** v1 · **Status:** Merged (23 Des 2026)  
+> **Nama lama:** `Spec porting Envelope Gen ke React TypeScript.md` (label versi di dalam teks, mis. "v2" atau "v5", adalah label lama; lihat [registry](README.md)).  
+> **Dokumen hidup yang memuat hasilnya:** tech.md (semua bagian), flow.md (Onboarding, Studio, Bagian), design.md (tidak, lihat #002).
 
 Dec 22, 2026 · @Brian Chang
 
-> **Catatan (Dec 23, 2026):** porting v1 selesai. Perubahan lanjutan (precedent berbasis bentuk, perbaiki metrik gagal, hapus Cities, visualisasi angin dan panas) diatur di `Spec Envelope Gen v2 (fitur lanjutan).md`.
+> **Catatan (Dec 23, 2026):** porting v1 selesai. Perubahan lanjutan (precedent berbasis bentuk, perbaiki metrik gagal, hapus Cities, visualisasi angin dan panas) diatur di `#003 - v1.1 - Fitur lanjutan.md`.
 
 ## Ringkasan
 

@@ -3,6 +3,9 @@
 Building envelope and facade studio, ported from the single-file `Envelope G Alpha` HTML to React + TypeScript.
 Everything runs in the browser: physics, classical ML, exports and storage. There is no backend.
 
+Project docs live one level up: `../AGENTS.md` (rules for agents), `../docs/tech.md`, `../docs/flow.md`,
+`../docs/design.md` and the change specs in `../docs/specs/`. The legacy HTML is in `../legacy/`.
+
 ## Run
 
 ```sh

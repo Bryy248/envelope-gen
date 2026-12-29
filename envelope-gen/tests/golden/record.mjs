@@ -12,7 +12,7 @@ import { CAL_TEXT, physicsScenarios, syntheticEPW, syntheticImage } from './fixt
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, '../..');
-const HTML = resolve(root, '../Envelope G Alpha – Building Envelope & Facade Studio.html');
+const HTML = resolve(root, '../legacy/Envelope G Alpha – Building Envelope & Facade Studio.html');
 const THREE_JS = readFileSync(resolve(root, 'node_modules/three/build/three.min.js'), 'utf8');
 const OUT = resolve(here, 'data');
 mkdirSync(OUT, { recursive: true });
