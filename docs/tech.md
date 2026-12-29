@@ -3,7 +3,7 @@
 Dokumen hidup. Isinya kondisi kode **sekarang**, bukan rencana. Setiap bagian menyebut spec asalnya; daftar spec ada
 di [specs/README.md](specs/README.md). Diperbarui saat instruksi **merge change** (lihat [../AGENTS.md](../AGENTS.md)).
 
-Terakhir diperbarui: 29 Des 2026 (sampai spec #006 dan perbaikan Insights/Stepper 28 Des 2026).
+Terakhir diperbarui: 29 Des 2026 (sampai spec #007).
 
 ## Ringkasan
 
@@ -19,6 +19,7 @@ dijaga sama persis lewat golden test. Sumber: #001.
 | `envelope-gen/` | Aplikasi (Vite). Semua perintah `npm` dijalankan di sini. |
 | `envelope-gen/BUGS.md` | Perilaku aneh HTML lama yang **sengaja disalin** demi paritas, beserta usulan perbaikannya. |
 | `legacy/` | HTML lama, acuan golden test (`tests/golden/record.mjs` membacanya). Jangan diubah. |
+| `envelope-gen/public/hdri/` | Tiga HDRI CC0 1K (Poly Haven) untuk mood render 3D, dimuat malas; sumber di `SOURCES.md` (#007). |
 | `docs/` | Dokumen ini, `flow.md`, `design.md`, dan `specs/`. |
 
 ## Stack
@@ -30,7 +31,8 @@ dijaga sama persis lewat golden test. Sumber: #001.
 | UI | React 18.3 | Halaman selain Design di-lazy-load |
 | State | Zustand 5 | Beberapa store kecil, lihat bagian State |
 | Worker | Web Worker + Comlink 4.4 | Progress dan batal untuk semua job berat |
-| 3D | three **0.128 (r128)**, `@types/three` 0.128 | Dikunci di r128 demi paritas render dengan HTML lama. Jangan naikkan versi tanpa spec. |
+| 3D | three **0.128 (r128)**, `@types/three` 0.128 | Dikunci di r128 demi paritas render dengan HTML lama. Jangan naikkan versi tanpa spec. Riset #007: semua efek photoreal tersedia di r128; N8AO/GTAO tidak (butuh three ≥ 0.168). |
+| Post-processing 3D | `three/examples/jsm` r128: EffectComposer, SSAOPass, UnrealBloomPass, RGBELoader, PMREM, Sky, Reflector | Tanpa dependensi tambahan. Beberapa deklarasi tipe r128 keliru (`SSAOPass.OUTPUT.Default` tidak ada, `dispose` dieja `dipose`); lihat komentar di `render/photoreal.ts` (#007) |
 | 2D | Canvas 2D (`components/useChart.ts`) dan SVG | Grafik ditulis manual, tanpa library chart |
 | Ikon | lucide-react 0.468 | Ikon garis, stroke 1,5 |
 | Penyimpanan | `localStorage` + IndexedDB (idb-keyval 6.2) | Semua akses dibungkus try/catch |
@@ -103,7 +105,7 @@ Aturan yang wajib dijaga:
 | `core/` (file) | `evaluate.ts`, `optimize.ts`, `fixMetric.ts`, `components.ts`, `componentOpt.ts`, `catalog.ts`, `trace.ts` (Ground truth), `types.ts`, `context.ts` | #001–#004 |
 | `workers/` | `engine.worker`, `cfd.worker`, `ifc.worker`, `client.ts`, `jobs.ts` | #001 |
 | `state/` | Store, `engine.ts`, `actions.ts`, store per fitur (cfd, precedent, catalog, savings, site, theme, view) | #001 |
-| `render/` | `viewport3d.ts` (Three.js), `elevation2d.ts`, `flow3d.ts`, `section.ts`, `sunpath.ts`, `theme.ts` (warna canvas) | #001, #005 |
+| `render/` | `viewport3d.ts` (Three.js), `elevation2d.ts`, `flow3d.ts`, `section.ts`, `sunpath.ts`, `theme.ts` (warna canvas); `photoreal.ts` (preset efek + pipeline post-processing), `environment.ts` (langit dari matahari desain / HDRI → PMREM), `textures.ts` (normal map prosedural) | #001, #005, #007 |
 | `features/` | Satu folder per bagian: `design`, `performance`, `insights`, `library`, `compare`, `savings`, `export`, `onboarding`, `shell`, `fix`, `report` | semua |
 | `components/` | `ui.tsx` (komponen bersama), `useChart.ts` | #002 |
 | `styles/` | `tokens.css`, `app.css`, `landing.css` | #002 |
@@ -118,6 +120,7 @@ Aturan yang wajib dijaga:
 | `useLibrary` | Varian tersimpan (IndexedDB) dan pilihan Compare |
 | `useMl` | Hasil Insights (sensitivity, BO, PCA, NSGA-II, KNN, surrogate, dll.), seed, `useBo` (memori saja) |
 | `useHistory` | Undo/redo parameter dan brush panel |
+| `useRender` | Preset render 3D: mood environment dan 10 efek (`envgen_render`) (#007) |
 | Lainnya | `useCfd`, `usePrecedent`, `useCatalog`, `useSavings`, `useSite`, `useTheme`, `useFix` |
 
 Perubahan desain lewat `state/actions.ts`: `change(patch)` mencatat undo lalu menulis; slider memakai
@@ -148,7 +151,7 @@ Perubahan desain lewat `state/actions.ts`: `change(patch)` mencatat undo lalu me
 | `envgen_savings` | localStorage | Nilai what-if Savings |
 | `envgen_fix` | localStorage | Preferensi dialog Fix metric |
 | `envgen_cfd` | localStorage | Preferensi tampilan CFD |
-| `envgen_pbr` | localStorage | Realistic preview 3D on/off |
+| `envgen_render` | localStorage | Render 3D: `{ env, fx }` (#007). Nilai lama `envgen_pbr = '1'` dibaca sekali dan menjadi preset Balanced |
 
 Jaringan luar (opsional): Overpass API untuk bangunan OSM (satu endpoint + retry), Google Fonts.
 
@@ -176,6 +179,7 @@ Gotcha yang sudah memakan waktu:
 - Input angka adalah `Stepper` (role `spinbutton`); di tes pakai `getByRole('spinbutton', { name })`, bukan
   `getByLabel` (tombol − / + juga memuat label).
 - Tab Insights adalah `PillTabs` (role `button`), bukan `tab`.
+- Render 3D (#007) dipakai lewat tombol `Render: <preset>` dan `.render-panel`. Efek hanya berlaku di mode Elevation 3D tanpa studio; `Viewport.tsx` mengirim `RENDER_OFF` untuk layer data. Untuk memeriksa efek, bandingkan screenshot efek on/off: hasil identik berarti pass tidak jalan (`pipe.configure()` harus dipanggil di `update`).
 - Posisi titik di grafik canvas harus disimpan di `useRef`, bukan array per render.
 - Tes "preset and slider change the result" dan "CFD preview" kadang gagal hanya saat seluruh suite berjalan; lulus
   bila dijalankan sendiri.

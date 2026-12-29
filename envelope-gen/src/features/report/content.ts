@@ -11,6 +11,8 @@ import { GROUPS, groundTruth } from '../../core/trace';
 import type { Metrics } from '../../core/types';
 import { drawElevation } from '../../render/elevation2d';
 import { withPalette } from '../../render/theme';
+import { presetFx } from '../../render/photoreal';
+import { useRender } from '../../state/render';
 import { Viewport3D, webglAvailable } from '../../render/viewport3d';
 import { validKpi } from '../../state/cfd';
 import { engine } from '../../state/engine';
@@ -69,6 +71,8 @@ function snapshot3d(): string | null {
   document.body.appendChild(host);
   const v = new Viewport3D(host);
   try {
+    // #007: the client report shows the High preset (no motion blur on a still), in the user's environment mood
+    v.setRender({ env: useRender.getState().env, fx: { ...presetFx('high'), motion: false } });
     v.update(engine, 'plain');
     v.preset('oblique', engine.S);
     return v.snapshot();

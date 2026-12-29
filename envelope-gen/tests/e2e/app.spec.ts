@@ -646,6 +646,42 @@ test('Pareto, climate and variant results apply to the facade with a message', a
   await expect(toast).toContainText(/sample \d+ applied: .+ → /);
 });
 
+test('3D render checklist: presets, custom mix, every effect on, data layers untouched', async ({ page }) => {
+  await enter(page);
+  await page.getByRole('button', { name: '3D', exact: true }).click();
+  const trigger = page.getByRole('button', { name: /^Render:/ });
+  const panel = page.locator('.render-panel');
+  await expect(trigger).toHaveText('Render: Off');
+  await trigger.click();
+  await panel.getByRole('button', { name: 'Balanced', exact: true }).click();
+  await expect(trigger).toHaveText('Render: Balanced');
+  await expect(panel.getByLabel('Ambient occlusion')).toBeChecked();
+  await expect(panel.getByLabel('Motion blur')).not.toBeChecked();
+  await panel.getByLabel('Fog').setChecked(false);
+  await expect(trigger).toHaveText('Render: Custom');
+  // all ten effects and every environment mood render without a console error (checked in afterEach)
+  await panel.getByRole('button', { name: 'High', exact: true }).click();
+  await expect(panel.getByText('High: 10 of 10 effects.')).toBeVisible();
+  for (const m of ['Overcast', 'Studio', 'Golden hour', 'Sky from design sun'])
+    await panel.getByLabel('Environment', { exact: true }).selectOption({ label: m });
+  await page.keyboard.press('Escape');
+  await expect(panel).toBeHidden();
+  // analysis layers keep their data colours
+  await page.getByRole('button', { name: 'Daylight', exact: true }).click();
+  await trigger.click();
+  await expect(panel).toContainText('Effects apply to the plain 3D view only');
+  await page.keyboard.press('Escape');
+});
+
+test('the old Realistic materials choice opens as the Balanced render preset', async ({ page }) => {
+  await page.addInitScript(() => {
+    if (!localStorage.getItem('envgen_render')) localStorage.setItem('envgen_pbr', '1');
+  });
+  await enter(page);
+  await page.getByRole('button', { name: '3D', exact: true }).click();
+  await expect(page.getByRole('button', { name: /^Render:/ })).toHaveText('Render: Balanced');
+});
+
 test('insights explain each analysis in plain language instead of listing the methods', async ({ page }) => {
   await enter(page);
   await page.getByRole('button', { name: 'Insights', exact: true }).click();
@@ -765,7 +801,7 @@ test('variation & optimize: zones follow the massing, report per zone and optimi
   await expect(page.locator('#g-vx')).toContainText('Variation is off');
 });
 
-test('compare shows variation against the baseline; 3D can switch to realistic materials', async ({ page }) => {
+test('compare shows variation against the baseline; 3D can switch to a render preset', async ({ page }) => {
   await enter(page);
   await page
     .getByRole('button', { name: /^BIPV|^Solar BIPV/ })
@@ -786,9 +822,12 @@ test('compare shows variation against the baseline; 3D can switch to realistic m
     .or(page.getByRole('button', { name: '3D', exact: true }))
     .first()
     .click();
-  const pbr = page.getByLabel('Realistic materials');
-  await pbr.check();
-  await expect(pbr).toBeChecked();
+  // #007: the Realistic materials checkbox became the Render preset menu
+  const trigger = page.getByRole('button', { name: /^Render:/ });
+  await trigger.click();
+  await page.locator('.render-panel').getByRole('button', { name: 'Balanced', exact: true }).click();
+  await expect(trigger).toHaveText('Render: Balanced');
+  await page.keyboard.press('Escape');
 });
 
 test('mixed facade by zone writes facade-type zones; the acoustic check reports indoor noise', async ({ page }) => {

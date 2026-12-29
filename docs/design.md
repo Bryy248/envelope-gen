@@ -3,7 +3,7 @@
 Dokumen hidup. Isinya design system yang **dipakai sekarang** di kode. Dasar awalnya spec #002 (desain visual dan
 aturan copy); keputusan dan perubahan sesudahnya sudah digabung ke sini. Daftar spec: [specs/README.md](specs/README.md).
 
-Terakhir diperbarui: 29 Des 2026 (sampai spec #006 dan Stepper 28 Des 2026).
+Terakhir diperbarui: 29 Des 2026 (sampai spec #007).
 
 Sumber kebenaran di kode: `envelope-gen/src/styles/tokens.css` (token), `app.css` (komponen), `landing.css`
 (onboarding), `src/components/ui.tsx` (komponen React bersama), `src/render/theme.ts` (warna canvas/Three.js).
@@ -90,6 +90,7 @@ Tanpa `box-shadow` dan tanpa `backdrop-filter`. Lebar minimum yang didukung: des
 | `Select`, `Check` | Select berbentuk pill dengan panah; checkbox dengan label yang bisa diklik |
 | `Section`, `Group` | Accordion `<details>` native, **tidak eksklusif** (tanpa atribut `name`). `Section` = judul utama tanpa ikon/emoji, penanda chevron CSS di depan judul. `Group` di dalam `Section` menjadi sub-grup (latar `--bg-card`, garis 1 px `--line`, tanpa ikon). Animasi `::details-content` hanya di `prefers-reduced-motion: no-preference`. Buka grup dari kode dengan `revealGroup(id)` |
 | `Dialog` | `<dialog>` native, modal, kartu di tengah dengan `--backdrop` |
+| Popover panel | `popover="auto"` + `popovertarget` (light dismiss, Escape). Ditempel ke tombolnya dengan `position-area` di dalam `@supports (position-area: block-end)`; browser tanpa anchor positioning memakai posisi tengah bawaan. Tanpa `role="menu"` dan `aria-haspopup`. Contoh: menu Render (`.render-panel`, lebar 320 px, `--bg-card`, garis `--line`, radius 16) (#007) |
 | Toast | Pil di bawah tengah, `--bg-raised`, hilang setelah ±5 detik; maksimal 3 sekaligus |
 | `Note` | Keterangan kecil muted di bawah kontrol |
 | Ikon | lucide-react, 14–22 px, stroke 1,5 (2 untuk ikon kecil di tombol). Tidak ada emoji di judul, tab, atau tombol |
@@ -106,6 +107,17 @@ Tombol: tinggi 40 px (`.btn`), `.btn small` 30 px, `.btn primary` latar `--blue`
 - Setiap canvas punya `role="img"` dan `aria-label` yang merangkum angka utamanya.
 - Overlay viewport: legenda pil dengan nilai minimum dan maksimum; pilihan overlay berupa tab pil yang bisa digulir.
 - Untuk grafik baru, pakai skill `dataviz` (pemilihan bentuk, validasi palet).
+
+## Preview 3D (#007)
+
+- Mode Elevation 3D bisa dirender mendekati foto lewat preset Off / Fast / Balanced / High. Layer data (Heat, Wind,
+  Runoff, layer analisis) dan Wind studio **tidak pernah** diberi tone mapping, bloom, fog, atau environment, karena
+  warnanya adalah data.
+- Dengan tone mapping aktif, warna material yang ditulis sebagai hex sRGB dikonversi ke linear lalu dikembalikan
+  dengan pass gamma, sehingga warna material desain tetap terbaca.
+- Exposure per mood: langit 0,38, overcast 0,62, studio 0,55, golden 0,6. Saat environment aktif, matahari langsung
+  ×2,2 dan hemisphere 0,15 supaya bayangan tetap tegas.
+- Satu checkbox per efek; setiap baris punya target klik setinggi 44 px.
 
 ## Aturan copy
 

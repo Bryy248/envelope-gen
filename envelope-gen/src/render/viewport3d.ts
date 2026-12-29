@@ -2,7 +2,7 @@
 // camera presets and day/night sky (analysis-layer script). Geometry and materials are disposed on rebuild.
 import type { SunHours } from '../core/climate/sunHours';
 import * as THREE from 'three';
-import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { Reflector } from 'three/examples/jsm/objects/Reflector.js';
 import { clamp, R } from '../lib/math';
 import type { Ctx } from '../core/context';
 import { DESIGN_DAYS, MATERIALS } from '../core/data/tables';
@@ -20,6 +20,38 @@ import { T } from './theme';
 import { hasComponents, maskCanvas, zoneParts, type FacadeComponent, type Rect } from '../core/components';
 import { computeDesign } from '../core/evaluate';
 import { accessoryMeshes } from '../core/geometry/components';
+import { anyFx, PhotorealPipeline, RENDER_OFF, type RenderOpts } from './photoreal';
+import { EnvironmentCache, MOOD_EXPOSURE } from './environment';
+import { normalTexture, type Finish } from './textures';
+
+/** Spec #007: fog colour at the horizon per environment mood (the sky follows the design sun). */
+const FOG_MOOD = { overcast: 0xc9ced3, studio: 0xc4c4c4, golden: 0xe2b98f } as const;
+
+/** Reflector shader with an opacity, so a faint mirror can lie over the (opaque, occluded) ground. */
+const FAINT_MIRROR = {
+  uniforms: {
+    color: { value: null as THREE.Color | null },
+    tDiffuse: { value: null as THREE.Texture | null },
+    textureMatrix: { value: null as THREE.Matrix4 | null },
+    opacity: { value: 0.22 },
+  },
+  vertexShader: /* glsl */ `
+    uniform mat4 textureMatrix;
+    varying vec4 vUv;
+    void main() {
+      vUv = textureMatrix * vec4(position, 1.0);
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }`,
+  fragmentShader: /* glsl */ `
+    uniform vec3 color;
+    uniform sampler2D tDiffuse;
+    uniform float opacity;
+    varying vec4 vUv;
+    void main() {
+      vec4 base = texture2DProj(tDiffuse, vUv);
+      gl_FragColor = vec4(base.rgb * color, opacity);
+    }`,
+};
 
 /** Planes keeping a facade rectangle (x right, y down from the top) in model space; three clips where n·p + c < 0. */
 function clipPlanes(S: { w: number; h: number }, r: Rect): THREE.Plane[] {
@@ -114,7 +146,8 @@ export class Viewport3D {
     this.sc.add(this.grp, this.flow, this.deco);
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(2048, 2048);
-    this.sc.add(this.sun, this.sun.target, new THREE.HemisphereLight(0xcfe3ff, 0x887766, 0.55));
+    this.hemi = new THREE.HemisphereLight(0xcfe3ff, 0x887766, 0.55);
+    this.sc.add(this.sun, this.sun.target, this.hemi);
     const c = this.r.domElement;
     c.addEventListener('webglcontextlost', (e) => {
       e.preventDefault();
@@ -122,6 +155,11 @@ export class Viewport3D {
     });
     c.addEventListener('webglcontextrestored', () => {
       this.lost = false;
+      // render targets and PMREM textures died with the context: rebuild them
+      this.pipe?.dispose();
+      this.pipe = null;
+      this.envc?.dispose();
+      this.envc = null;
       if (this.last) this.update(this.last.ctx, this.last.kd);
     });
     c.style.cursor = 'grab';
@@ -143,12 +181,12 @@ export class Viewport3D {
       this.ph = clamp(this.ph + (e.clientY - this.ly) * 0.006, -0.1, 1.4);
       this.lx = e.clientX;
       this.ly = e.clientY;
-      this.render();
+      this.kick();
     };
     c.onwheel = (e) => {
       e.preventDefault();
       this.rad = clamp(this.rad * (1 + e.deltaY * 0.001), 6, this.maxRad);
-      this.render();
+      this.kick();
     };
   }
 
@@ -158,7 +196,20 @@ export class Viewport3D {
     this.th += dTh;
     this.ph = clamp(this.ph + dPh, -0.1, 1.4);
     this.rad = clamp(this.rad * (1 + dRad), 6, this.maxRad);
+    this.kick();
+  }
+
+  /** #007: draw an interactive frame now and one full-quality frame once the camera rests (~160 ms). */
+  private kick(): void {
+    if (!this.pipe) return this.render();
+    this.moving = true;
     this.render();
+    if (this.idle) clearTimeout(this.idle);
+    this.idle = setTimeout(() => {
+      this.idle = null;
+      this.moving = false;
+      this.render();
+    }, 160);
   }
 
   render(): void {
@@ -175,7 +226,10 @@ export class Viewport3D {
       );
       c.lookAt(0, 0, 0);
     }
-    this.r.render(this.sc, c);
+    if (this.pipe) {
+      c.updateMatrixWorld();
+      this.pipe.render(this.moving);
+    } else this.r.render(this.sc, c);
   }
 
   preset(key: CameraPreset, S: Ctx['S']): void {
@@ -220,32 +274,150 @@ export class Viewport3D {
     this.grp.position.set(0, 0, 0);
   }
 
-  /** v5 realistic preview: environment reflections, tone mapping and metal finishes */
-  private realistic = false;
-  private envTex: THREE.Texture | null = null;
-  setRealistic(on: boolean): void {
-    if (on === this.realistic) return;
-    this.realistic = on;
-    if (on && !this.envTex && !this.dead) {
-      const pm = new THREE.PMREMGenerator(this.r);
-      this.envTex = pm.fromScene(new RoomEnvironment(), 0.04).texture;
-      pm.dispose();
-    }
-    this.sc.environment = on ? this.envTex : null;
-    this.r.toneMapping = on ? THREE.ACESFilmicToneMapping : THREE.NoToneMapping;
-    this.r.toneMappingExposure = on ? 1.05 : 1;
-    this.r.outputEncoding = on ? THREE.sRGBEncoding : THREE.LinearEncoding;
-    if (this.last) this.update(this.last.ctx, this.last.kd);
+  /** #007 photoreal preview: options, the post-processing pipeline and the environment maps (null when off) */
+  private opts: RenderOpts = RENDER_OFF;
+  private pipe: PhotorealPipeline | null = null;
+  private envc: EnvironmentCache | null = null;
+  private moving = false;
+  private idle: ReturnType<typeof setTimeout> | null = null;
+  private envAt = 0;
+  private sunDir = new THREE.Vector3(0, 1, 0);
+  private hemi: THREE.HemisphereLight;
+  private normals = new Map<string, THREE.Texture>();
+  /** shared by every translucent material: sun direction (world) and strength */
+  private trans = { tSun: { value: new THREE.Vector3(0, 1, 0) }, tSunI: { value: 0 } };
+  private get fx() {
+    return this.opts.fx;
   }
 
-  private mat(o: THREE.MeshStandardMaterialParameters): THREE.MeshStandardMaterial {
-    // v5 realistic: brushed metal reads as metal, other finishes keep their roughness
-    if (this.realistic && !o.transparent)
-      o =
-        (o.metalness ?? 0) >= 0.3
-          ? { ...o, metalness: 0.9, roughness: Math.min(o.roughness ?? 0.5, 0.35), envMapIntensity: 1.1 }
-          : { ...o, envMapIntensity: 0.6 };
+  /** Apply render options (#007). Overlay modes and the wind studio pass RENDER_OFF so data colours stay exact. */
+  setRender(opts: RenderOpts): void {
+    if (JSON.stringify(opts) === JSON.stringify(this.opts)) return;
+    this.opts = opts;
+    const fx = opts.fx,
+      on = anyFx(fx) && !this.dead;
+    this.r.shadowMap.type = fx.shadow ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
+    this.r.toneMapping = fx.tone ? THREE.ACESFilmicToneMapping : THREE.NoToneMapping;
+    this.r.toneMappingExposure = fx.tone ? (fx.env ? MOOD_EXPOSURE[opts.env] : 0.9) : 1;
+    // the pipeline's last pass converts to sRGB; the renderer itself stays linear as before
+    this.r.outputEncoding = THREE.LinearEncoding;
+    if (on && !this.pipe) {
+      this.pipe = new PhotorealPipeline(this.r, this.sc, this.cam);
+      const W0 = this.el.clientWidth || 600,
+        H0 = this.el.clientHeight || 420;
+      this.pipe.setSize(W0, H0, this.r.getPixelRatio());
+    } else if (!on && this.pipe) {
+      this.pipe.dispose();
+      this.pipe = null;
+    }
+    if (!fx.env) this.sc.environment = null;
+    if (this.last) {
+      // a checklist change keeps the camera where the user put it
+      this.keepCam = true;
+      this.update(this.last.ctx, this.last.kd);
+      this.keepCam = false;
+    }
+  }
+  private keepCam = false;
+
+  /** sRGB colour as authored → linear, when tone mapping (and so a gamma pass) is on. */
+  private lin(c: THREE.Color): THREE.Color {
+    return this.fx.tone ? c.convertSRGBToLinear() : c;
+  }
+
+  private normalMap(kind: Finish, repeat: number): THREE.Texture {
+    const key = kind + ':' + repeat;
+    let t = this.normals.get(key);
+    if (!t) {
+      t = normalTexture(kind);
+      t.repeat.set(repeat, repeat);
+      this.normals.set(key, t);
+    }
+    return t;
+  }
+
+  /** Environment map, background, fog and fill light for the current sun (#007). */
+  private applyEnv(ctx: Ctx): void {
+    const fx = this.fx,
+      day = ctx.SUN.al > 0;
+    this.hemi.intensity = fx.env ? (day ? 0.15 : 0.06) : 0.55;
+    this.trans.tSun.value.copy(this.sunDir);
+    this.trans.tSunI.value = day ? 0.55 : 0;
+    this.r.toneMappingExposure = fx.tone ? (fx.env ? MOOD_EXPOSURE[this.opts.env] : 0.9) : 1;
+    if (this.studioL || !fx.env) {
+      this.sc.environment = null;
+    } else {
+      if (!this.envc) this.envc = new EnvironmentCache(this.r);
+      const t = this.envc.get(this.opts.env, this.sunDir, () => {
+        if (this.last) this.applyEnv(this.last.ctx);
+        this.render();
+      });
+      this.sc.environment = t;
+      this.sc.background = t;
+      this.envAt = performance.now();
+    }
+    if (fx.fog && !this.studioL) {
+      // with an environment, the fog meets the background at the horizon; otherwise the plain sky colour
+      const h = fx.env ? this.envc?.horizon : null,
+        col = h
+          ? h.clone()
+          : this.lin(
+              new THREE.Color(this.opts.env === 'sky' || !fx.env ? skyColorHex(ctx.SUN.al) : FOG_MOOD[this.opts.env]),
+            );
+      const S = ctx.S,
+        D = Math.max(60, Math.max(S.w, S.h) * 5);
+      this.sc.fog = new THREE.FogExp2(col.getHex(), 0.83 / D);
+    } else this.sc.fog = null;
+  }
+
+  /**
+   * One material. #007 options: `finish` picks a normal map (default from metalness), `repeat` its tiling, `trans` a
+   * back-light strength for thin translucent parts (leaves, ETFE foil).
+   */
+  private mat(
+    o: THREE.MeshStandardMaterialParameters,
+    x: { finish?: Finish; repeat?: number; trans?: number } = {},
+  ): THREE.MeshStandardMaterial {
+    const fx = this.fx,
+      metal = (o.metalness ?? 0) >= 0.3;
+    // environment on: brushed metal reads as metal, other finishes keep their roughness (#006 realistic preview)
+    if (fx.env && !o.transparent)
+      o = metal
+        ? { ...o, metalness: 0.85, roughness: Math.min(o.roughness ?? 0.5, 0.4), envMapIntensity: 0.8 }
+        : { ...o, envMapIntensity: 0.45 };
+    if (fx.tone) {
+      if (o.color !== undefined)
+        o = { ...o, color: this.lin(new THREE.Color(o.color as THREE.Color | string | number)) };
+      if (o.map) o.map.encoding = THREE.sRGBEncoding;
+    }
+    if (fx.detail && !o.transparent && !o.normalMap) {
+      const finish = x.finish ?? (metal ? 'brushed' : 'fine');
+      o = {
+        ...o,
+        normalMap: this.normalMap(finish, x.repeat ?? 1),
+        normalScale: new THREE.Vector2(1, 1).multiplyScalar(
+          finish === 'brushed' ? 0.2 : finish === 'porous' ? 0.35 : 0.15,
+        ),
+      };
+    }
     const m = new THREE.MeshStandardMaterial(o);
+    if (fx.translucent && x.trans) {
+      const k = x.trans;
+      m.onBeforeCompile = (sh) => {
+        sh.uniforms.tSun = this.trans.tSun;
+        sh.uniforms.tSunI = this.trans.tSunI;
+        sh.fragmentShader =
+          'uniform vec3 tSun;\nuniform float tSunI;\n' +
+          sh.fragmentShader.replace(
+            '#include <tonemapping_fragment>',
+            `// #007 back light: faces turned away from the sun glow with their own colour
+            float bk = max(0.0, -dot(normal, normalize((viewMatrix * vec4(tSun, 0.0)).xyz)));
+            gl_FragColor.rgb += diffuseColor.rgb * tSunI * ${k.toFixed(2)} * bk;
+            #include <tonemapping_fragment>`,
+          );
+      };
+      m.customProgramCacheKey = () => 'trans' + k;
+    }
     if (this.clip) {
       m.clippingPlanes = this.clip;
       m.clipShadows = true;
@@ -270,6 +442,8 @@ export class Viewport3D {
     const W0 = this.el.clientWidth || 600,
       H0 = this.el.clientHeight || 420;
     this.r.setSize(W0, H0);
+    this.pipe?.setSize(W0, H0, this.r.getPixelRatio());
+    this.pipe?.configure(this.fx, Math.max(S.w, S.h));
     this.cam.aspect = W0 / H0;
     this.cam.updateProjectionMatrix();
     this.clear();
@@ -294,7 +468,7 @@ export class Viewport3D {
     const wg = this.geo(new THREE.ExtrudeGeometry(outlineShape(S), { depth: 0.2, bevelEnabled: false }));
     wg.translate(-S.w / 2, -S.h / 2, -0.6);
     warpGeom(S, wg);
-    const wall = new THREE.Mesh(wg, this.mat({ color: T.wall }));
+    const wall = new THREE.Mesh(wg, this.mat({ color: T.wall }, { finish: 'porous', repeat: 0.5 }));
     wall.receiveShadow = true;
     grp.add(wall);
     const nf = nFl(S),
@@ -306,7 +480,10 @@ export class Viewport3D {
       if (sp[1] - sp[0] < 0.5) continue;
       add(
         new THREE.BoxGeometry(sp[1] - sp[0], wh, 0.05),
-        { color: 0x6d92a8, roughness: 0.1, metalness: 0.3 },
+        // #007: lit rooms behind the glass from dusk (sun below ~6°), the bloom source at night
+        anyFx(this.fx) && SUN.al < 0.1
+          ? { color: 0x6d92a8, roughness: 0.1, metalness: 0.3, emissive: 0xffc27a, emissiveIntensity: 1.1 }
+          : { color: 0x6d92a8, roughness: 0.1, metalness: 0.3 },
         (sp[0] + sp[1]) / 2 - S.w / 2,
         -S.h / 2 + ym,
         -0.38,
@@ -356,12 +533,39 @@ export class Viewport3D {
     const gs = this.studioL ? Math.max(260, this.studioL * 6) : 260,
       gr = new THREE.Mesh(
         this.geo(new THREE.PlaneGeometry(gs, gs)),
-        this.mat({ color: this.studioL ? 0x1c2630 : 0x7b8b72 }),
+        this.mat({ color: this.studioL ? 0x1c2630 : 0x7b8b72 }, { finish: 'porous', repeat: 60 }),
       );
     gr.rotation.x = -Math.PI / 2;
     gr.position.y = -S.h / 2 - 0.01;
     gr.receiveShadow = true;
     grp.add(gr);
+    // #007 ground reflection: a faint planar mirror just above the opaque ground (keeps its occlusion and shadows)
+    if (this.pipe) this.pipe.reflector = null;
+    if (this.fx.reflect && this.pipe && !this.studioL) {
+      const W1 = this.el.clientWidth || 600,
+        H1 = this.el.clientHeight || 420,
+        pr = this.r.getPixelRatio(),
+        mg = this.geo(new THREE.PlaneGeometry(gs, gs)),
+        mirror = new Reflector(mg, {
+          textureWidth: Math.round((W1 * pr) / 2),
+          textureHeight: Math.round((H1 * pr) / 2),
+          clipBias: 0.003,
+          color: new THREE.Color(0xffffff),
+          shader: FAINT_MIRROR,
+        });
+      const mm = mirror.material as THREE.ShaderMaterial;
+      mm.transparent = true;
+      mm.depthWrite = false;
+      mirror.rotation.x = -Math.PI / 2;
+      mirror.position.y = gr.position.y + 0.004;
+      mirror.userData.noAO = true;
+      this.disposers.push(() => {
+        mirror.getRenderTarget().dispose();
+        mm.dispose();
+      });
+      grp.add(mirror);
+      this.pipe.reflector = mirror;
+    }
     const wr = (S.wd - S.az) * R;
     // the analytic wind arrows; the studio shows the solver's particles and streamlines instead
     if (kd === 'wind' && !this.studioL) {
@@ -377,7 +581,8 @@ export class Viewport3D {
           grp.add(new THREE.ArrowHelper(d.clone(), o, L, 0x1d6fb8, L * 0.3, L * 0.15));
         }
     }
-    if (!this.studioL) this.rad = Math.max(S.w, S.h) * (kd === 'wind' ? 2.4 : 1.9) * (S.c1h > 0 || S.c2h > 0 ? 1.4 : 1);
+    if (!this.studioL && !this.keepCam)
+      this.rad = Math.max(S.w, S.h) * (kd === 'wind' ? 2.4 : 1.9) * (S.c1h > 0 || S.c2h > 0 ? 1.4 : 1);
     this.placeSun(ctx);
     const s = this.sun.shadow.camera as THREE.OrthographicCamera,
       e = Math.max(S.w, S.h, 60) * 1.3;
@@ -410,8 +615,14 @@ export class Viewport3D {
     this.flow.position.set(this.grp.position.x, this.grp.position.y - S.h / 2, this.grp.position.z);
     this.deco.position.copy(this.flow.position);
     if (this.studioL) this.decorate(ctx);
-    this.sc.background = new THREE.Color(this.studioL ? STUDIO_BG : skyColorHex(SUN.al));
+    this.background(ctx);
+    this.applyEnv(ctx);
     this.render();
+  }
+
+  /** Plain background colour (studio or sky by sun height); the environment replaces it when #007 env is on. */
+  private background(ctx: Ctx): void {
+    this.sc.background = this.lin(new THREE.Color(this.studioL ? STUDIO_BG : skyColorHex(ctx.SUN.al)));
   }
 
   /** The screen (perforated panels or kinetic blades) of one design. Zones call it once per clipped rectangle. */
@@ -458,7 +669,7 @@ export class Viewport3D {
             const cell = cellAt(B, wx, wy);
             hex = cell && !cell.out ? cellCol(ctx, cell, kd) : matCol(ctx, { x: wx, y: wy });
           }
-          const cr = new THREE.Color(hex);
+          const cr = this.lin(new THREE.Color(hex));
           col[n * 3] = cr.r;
           col[n * 3 + 1] = cr.g;
           col[n * 3 + 2] = cr.b;
@@ -535,8 +746,10 @@ export class Viewport3D {
         Math.max(Math.sin(SUN.al), 0.02),
         Math.cos(r) * Math.cos(SUN.al),
       ).normalize();
+    this.sunDir.copy(v);
     this.sun.position.copy(v.multiplyScalar(80));
-    this.sun.intensity = up ? (v.z > 0 ? 1.3 : 0.3) : 0;
+    // #007: the environment already carries the sky's diffuse light, so the direct sun has to win for crisp shading
+    this.sun.intensity = (up ? (v.z > 0 ? 1.3 : 0.3) : 0) * (this.fx.env ? 2.2 : 1);
   }
 
   /** Move the sun and re-pose kinetic blades without rebuilding (day animation). Legacy `sunTo3d`. */
@@ -545,8 +758,11 @@ export class Viewport3D {
     this.placeSun(ctx);
     if (this.kin) this.kin.forEach(({ m, q }) => (m.rotation.x = -q.cur! * R));
     if (this.studioL) this.placeSunBall(ctx);
-    this.sc.background = new THREE.Color(this.studioL ? STUDIO_BG : skyColorHex(ctx.SUN.al));
-    this.render();
+    this.background(ctx);
+    // a new sky environment costs a PMREM bake: at most four per second while the day animates
+    if (!this.fx.env || performance.now() - this.envAt > 250) this.applyEnv(ctx);
+    else if (this.sc.environment) this.sc.background = this.sc.environment;
+    this.kick();
   }
 
   /** v2 typology meshes. Legacy `fx3d`. */
@@ -592,7 +808,7 @@ export class Viewport3D {
         d.scale.set(it.sx == null ? 1 : it.sx, it.sy == null ? 1 : it.sy, it.sz == null ? 1 : it.sz);
         d.updateMatrix();
         im.setMatrixAt(i, d.matrix);
-        if (it.col != null) im.setColorAt(i, new THREE.Color(it.col));
+        if (it.col != null) im.setColorAt(i, this.lin(new THREE.Color(it.col)));
       });
       im.instanceMatrix.needsUpdate = true;
       if (im.instanceColor) im.instanceColor.needsUpdate = true;
@@ -834,7 +1050,7 @@ export class Viewport3D {
           sz: 0.008,
           col: gr[i % 5],
         });
-      inst(box, M_({ color: 0xffffff, roughness: 0.8, side: THREE.DoubleSide }), lv, true);
+      inst(box, this.mat({ color: 0xffffff, roughness: 0.8, side: THREE.DoubleSide }, { trans: 0.9 }), lv, true);
     } else if (Ty === 'eggcrate') {
       const th = S.egThk / 1000,
         ch = S.egCh * R,
@@ -880,15 +1096,18 @@ export class Viewport3D {
         const f = 1 - l * 0.16;
         inst(
           g,
-          M_({
-            color: 0xcfe8ff,
-            transparent: true,
-            opacity: 0.2,
-            roughness: 0.1,
-            metalness: 0.1,
-            side: THREE.DoubleSide,
-            depthWrite: false,
-          }),
+          this.mat(
+            {
+              color: 0xcfe8ff,
+              transparent: true,
+              opacity: 0.2,
+              roughness: 0.1,
+              metalness: 0.1,
+              side: THREE.DoubleSide,
+              depthWrite: false,
+            },
+            { trans: 0.5 },
+          ),
           cells.map((q) => ({
             x: q[0],
             y: q[1],
@@ -1160,6 +1379,7 @@ export class Viewport3D {
 
   snapshot(): string | null {
     if (this.dead) return null;
+    this.moving = false;
     this.render();
     return this.r.domElement.toDataURL('image/png');
   }
@@ -1169,14 +1389,21 @@ export class Viewport3D {
     const W0 = this.el.clientWidth || 600,
       H0 = this.el.clientHeight || 420;
     this.r.setSize(W0, H0);
+    this.pipe?.setSize(W0, H0, this.r.getPixelRatio());
     this.cam.aspect = W0 / H0;
     this.cam.updateProjectionMatrix();
     this.render();
   }
 
   dispose(): void {
+    if (this.idle) clearTimeout(this.idle);
     this.clear();
-    this.envTex?.dispose();
+    this.pipe?.dispose();
+    this.pipe = null;
+    this.envc?.dispose();
+    this.envc = null;
+    this.normals.forEach((t) => t.dispose());
+    this.normals.clear();
     this.r.dispose();
     // Release the GL context now; browsers cap live contexts and drop the oldest otherwise.
     this.r.forceContextLoss();

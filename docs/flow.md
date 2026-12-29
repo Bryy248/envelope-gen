@@ -3,7 +3,7 @@
 Dokumen hidup. Isinya alur aplikasi **sekarang**, dari layar pembuka sampai ekspor. Setiap bagian menyebut spec
 asalnya ([daftar spec](specs/README.md)). Detail teknis ada di [tech.md](tech.md), tampilan di [design.md](design.md).
 
-Terakhir diperbarui: 29 Des 2026 (sampai spec #006).
+Terakhir diperbarui: 29 Des 2026 (sampai spec #007).
 
 ## Peta besar
 
@@ -86,7 +86,16 @@ OTTV + tren, Glance, site plan, KPI lain).
 - Klik panel di Elevation untuk transformasi per panel; brush dengan undo/redo.
 - **Wind studio** (#005): tampilan penuh angin dan panas (bidang, partikel, garis arus 3D, potongan, sun path), slider
   tanggal dan jam, angin mengikuti bulan desain.
-- **Realistic preview** (#006): material PBR di 3D, toggle (`envgen_pbr`).
+- **Render** (#007, menggantikan "Realistic materials" dari #006): tombol `Render: <preset>` di bilah viewport saat 3D
+  tampil membuka popover berisi:
+  - preset Off · Fast · Balanced · High (bawaan Off; mengubah satu centang menjadikannya Custom);
+  - environment: langit dari matahari desain (bawaan), Overcast, Studio, Golden hour;
+  - 10 efek: environment lighting, tone mapping ACES, soft shadows, ambient occlusion, bloom, fog, surface detail,
+    daun dan foil tembus cahaya, motion blur, ground reflection.
+
+  Efek hanya berlaku di mode Elevation di luar Wind studio; layer data tetap memakai warnanya. Saat kamera digerakkan,
+  AO dan pantulan dimatikan sementara, lalu satu frame penuh digambar setelah kamera berhenti. Jendela menyala saat
+  matahari di bawah sekitar 6°. Pilihan disimpan per browser.
 
 ### 2.4 Precedent (#003 §1)
 
@@ -103,7 +112,8 @@ Sumber: #001, #003 §2 dan §5, #004 §6, #006.
 - Tab **Ground truth**: rincian rumus dan nilai antara dari model fisika.
 - **Fix metric** (#003 §2): klik metrik yang gagal → dialog mencari parameter sampai lolos tanpa mengganti tipe fasad,
   dengan grafik per ronde, batas ronde, dan opsi "jangan membuat metrik lain gagal".
-- Kartu laporan klien (PDF/PNG) ada di atas halaman.
+- Kartu laporan klien (PDF/PNG) ada di atas halaman. Gambar 3D di laporan memakai preset render High tanpa motion blur,
+  dengan mood environment yang dipilih user (#007).
 
 ## 4. Insights
 

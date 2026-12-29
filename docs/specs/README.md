@@ -14,6 +14,7 @@ Catatan tautan: karakter `#` di nama file harus ditulis `%23` di tautan Markdown
 | [#004](%23004%20-%20v1.1%20-%20Peningkatan%20fasad%20eksisting%20dan%20deliverable%20klien.md) | v1.1 | Peningkatan fasad eksisting dan deliverable klien | Merged | 23 Des 2026 | "v3" | tech, flow |
 | [#005](%23005%20-%20v1.1%20-%20Studio%20angin%20dan%20panas%203D.md) | v1.1 | Studio angin dan panas 3D | Merged | 23 Des 2026 | "v4" | tech, flow |
 | [#006](%23006%20-%20v1.1%20-%20Kustomisasi%20panel%20per%20tipe.md) | v1.1 | Kustomisasi panel per tipe (Variation & Optimize, sidebar Manual) | Merged | 28 Des 2026 | "v5" | tech, flow, design |
+| [#007](%23007%20-%20v1.1%20-%20Preview%203D%20photoreal.md) | v1.1 | Preview 3D photoreal (checklist efek render) | Merged | 29 Des 2026 | - | tech, flow, design |
 
 Perubahan kecil tanpa spec yang sudah digabung ke dokumen hidup (28 Des 2026): tombol apply di Insights memberi
 umpan balik dan titik PCA bisa diklik; semua input angka memakai `Stepper`. Keduanya tercatat di tech, flow, dan design.

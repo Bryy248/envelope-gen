@@ -2276,3 +2276,37 @@ dialog.dlg .card {
   color: var(--text-muted);
   padding-right: 2px;
 }
+
+/* #007 Render popover: checklist of 3D effects, anchored under its button where anchor positioning exists */
+.render-panel {
+  width: min(320px, calc(100vw - 32px));
+  max-height: min(640px, calc(100vh - 32px));
+  overflow-y: auto;
+  padding: var(--space-4);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-inner);
+  background: var(--bg-card);
+  color: var(--text);
+}
+.render-panel:popover-open {
+  display: grid;
+  gap: var(--space-3);
+}
+@supports (position-area: block-end) {
+  .render-panel {
+    inset: auto;
+    margin: 6px 0 0;
+    position-area: block-end span-inline-start;
+    position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+  }
+}
+.render-list {
+  display: grid;
+}
+.render-list .check {
+  /* 44 px hit target per row */
+  min-block-size: 44px;
+}
+.render-trigger {
+  font-variant-numeric: tabular-nums;
+}

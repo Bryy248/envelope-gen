@@ -37,6 +37,10 @@ import {
   saveVariant,
 } from '../../state/actions';
 import { engine } from '../../state/engine';
+import { useRender } from '../../state/render';
+import { RENDER_OFF } from '../../render/photoreal';
+import { useShallow } from 'zustand/react/shallow';
+import { RenderMenu } from './RenderMenu';
 import { useDesign, useHistory, useResult, useUi } from '../../state/stores';
 import { ALL_MODES, makeView, viewDim, viewMode, type OverlayMode } from '../../state/view';
 import { drawElevation, type ElevationView } from '../../render/elevation2d';
@@ -122,14 +126,9 @@ export function Viewport() {
     v.setSunHours(studio && stab === 'sun' ? sunH : null, sunLut);
   }, [sunH, stab, studio, sunLut]);
 
-  // v5 realistic preview (PBR), remembered per browser
-  const [pbr, setPbr] = useState(() => {
-    try {
-      return localStorage.getItem('envgen_pbr') === '1';
-    } catch {
-      return false;
-    }
-  });
+  // #007 photoreal preview: only the plain 3D view; analysis layers and the wind studio keep exact data colours
+  const renderOpts = useRender(useShallow((st) => ({ env: st.env, fx: st.fx })));
+  const renderApplies = kind === 'plain' && !studio;
 
   useLayoutEffect(() => {
     const el = wrap2.current;
@@ -181,13 +180,8 @@ export function Viewport() {
     }
   }, [show3d]);
   useEffect(() => {
-    v3.current?.setRealistic(pbr && !studio);
-    try {
-      localStorage.setItem('envgen_pbr', pbr ? '1' : '0');
-    } catch {
-      /* storage unavailable: keep it for this session */
-    }
-  }, [pbr, studio, show3d]);
+    v3.current?.setRender(renderApplies ? renderOpts : RENDER_OFF);
+  }, [renderOpts, renderApplies, show3d]);
 
   // v4 studio: dark scene, compass and sun path, camera over the whole CFD domain
   const domainL = cfd.frame ? cfd.frame.grid.nx * cfd.frame.grid.dx : null;
@@ -363,7 +357,7 @@ export function Viewport() {
           onChange={(d) => setView(d, kind)}
         />
         <Check label="2D + 3D together" checked={split} onChange={(v) => useDesign.getState().set({ split: v })} />
-        {show3d && <Check label="Realistic materials" checked={pbr} onChange={setPbr} />}
+        {show3d && <RenderMenu applies={renderApplies} />}
         <button
           type="button"
           className="btn small primary"
