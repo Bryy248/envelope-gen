@@ -125,6 +125,8 @@ export interface DesignParams {
   wsrc?: 'year' | 'month' | 'hour';
   /** v4 studio date as day of year (absent = the design day of `mon`) */
   doy?: number;
+  /** #011: rain intensity of the studio's rain mode, mm/h (unset = Heavy, 15 mm/h); display only */
+  rainI?: number;
   /** v5: per-type variation parameters (spec v5); absent = legacy behaviour */
   vx?: Partial<import('./variation/params').VxParams>;
   // Site

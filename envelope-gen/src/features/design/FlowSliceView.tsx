@@ -1,5 +1,6 @@
 // v4 §1: Plan and Section tabs of the wind & heat studio. Draws a solver slice in 2D with the same colours and range
 // as the 3D legend, the building in dark grey, a scale bar, a north arrow (plan) and the value under the pointer.
+import { lawson } from '../../core/cfd/lawson';
 import { useEffect, useRef, useState } from 'react';
 import type { CfdSlice } from '../../core/cfd/sim';
 import { FIELD_INFO, lutFor, type FlowField } from '../../render/colormap';
@@ -135,7 +136,9 @@ export function FlowSliceView({
           setTip({
             x: e.clientX - f.left,
             y: e.clientY - f.top,
-            t: slice.solid[i] ? 'building' : `${vals[i].toFixed(field === 'speed' ? 2 : 1)} ${info.unit}`,
+            t: slice.solid[i]
+              ? 'building'
+              : `${vals[i].toFixed(field === 'speed' ? 2 : 1)} ${info.unit}${field === 'speed' ? ` · ${lawson(vals[i])}` : ''}`,
           });
         }}
         onPointerLeave={() => setTip(null)}

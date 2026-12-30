@@ -65,7 +65,10 @@ export const MOTIFS: Record<MotifKey, readonly [label: string, shade: number, co
 };
 export const MOTIF_KEYS = Object.keys(MOTIFS) as MotifKey[];
 
-export type MaterialKey = 'alu' | 'steel' | 'terra' | 'hdpe' | 'wood' | 'gfrc' | 'bronze';
+export type LegacyMaterialKey = 'alu' | 'steel' | 'terra' | 'hdpe' | 'wood' | 'gfrc' | 'bronze';
+/** #010: market facade materials added after the legacy seven. */
+export type MarketMaterialKey = 'acp' | 'fcb' | 'hpl' | 'wpc' | 'stone' | 'ceramic';
+export type MaterialKey = LegacyMaterialKey | MarketMaterialKey;
 
 /** [label, albedo, emissivity, conductivity W/m·K, colour, cost factor]. Legacy `MAT`. */
 export const MATERIALS: Record<
@@ -79,8 +82,208 @@ export const MATERIALS: Record<
   wood: ['Timber slat', 0.35, 0.9, 0.13, '#a2764a', 1.1],
   gfrc: ['White GFRC', 0.75, 0.9, 1.2, '#e8e4da', 1],
   bronze: ['Dark bronze aluminum', 0.2, 0.3, 160, '#4a3a2e', 1.1],
+  // #010 market materials. Thermal values are typical handbook figures (estimate); the cost factor is relative to
+  // anodized aluminum from the price ranges in MATERIAL_INFO (estimate).
+  acp: ['Aluminium composite panel (PVDF)', 0.5, 0.85, 0.5, '#c4c8cc', 0.6],
+  fcb: ['Fibre cement board', 0.45, 0.9, 0.35, '#b9b5ab', 0.45],
+  hpl: ['Compact HPL exterior', 0.4, 0.9, 0.3, '#8b6a4e', 0.8],
+  wpc: ['Wood-plastic composite', 0.3, 0.9, 0.25, '#7a5a3f', 0.75],
+  stone: ['Andesite stone cladding', 0.25, 0.9, 1.8, '#5d6063', 0.7],
+  ceramic: ['Porcelain panel', 0.55, 0.9, 1.3, '#d9d4cb', 0.4],
 };
-export const MATERIAL_KEYS = Object.keys(MATERIALS) as MaterialKey[];
+/** The legacy seven, in legacy order. Auto-design, precedent and image matching search these (golden parity). */
+export const MATERIAL_KEYS: MaterialKey[] = ['alu', 'steel', 'terra', 'hdpe', 'wood', 'gfrc', 'bronze'];
+/** #010: every material a user can pick. */
+export const ALL_MATERIAL_KEYS = Object.keys(MATERIALS) as MaterialKey[];
+
+export interface MaterialInfo {
+  /** material price per m², rupiah, excluding fixing and labour; null when no 2026-era source was found */
+  idr: [number, number] | null;
+  /** where the price comes from (shown with the price, always marked estimate) */
+  src: string;
+  /** embodied carbon factor, kgCO₂e per kg (ICE v3 typical values, estimate) */
+  ef: number;
+  /** density of the panel material, kg/m³ */
+  rho: number;
+  /** allowable-stress basis for the ligament check, MPa (estimate for the market materials) */
+  mpa: number;
+  /** reaction-to-fire class as sold for facades (EN 13501-1); the weakest common grade */
+  fire: 'A1' | 'A2' | 'B' | 'C' | 'D' | 'E';
+  /** service life, years (estimate) */
+  life: number;
+  /** one short reason to choose it */
+  why: string;
+  /** a caution worth knowing before choosing it, or '' */
+  warn: string;
+  /** rendering look: roughness, metalness and procedural texture */
+  look: { rough: number; metal: number; tex: 'brushed' | 'smooth' | 'grain' | 'stone' | 'clay' | 'concrete' | 'glaze' };
+}
+
+/** #010: materials that are unusual for a facade type (heavy, brittle or not perforable); still selectable. */
+export const NOT_TYPICAL: Partial<Record<FacadeType, MaterialKey[]>> = {
+  perf: ['stone', 'ceramic', 'wpc'],
+  kin: ['stone', 'ceramic', 'terra', 'gfrc'],
+};
+
+/** #010: market data per material. Sources and dates are in spec #010 ("Keputusan"). */
+export const MATERIAL_INFO: Record<MaterialKey, MaterialInfo> = {
+  alu: {
+    idr: [650_000, 1_050_000],
+    src: 'import listings $40–65/m² at Rp 16,000/$ (2026)',
+    ef: 8.2,
+    rho: 2700,
+    mpa: 172,
+    fire: 'A1',
+    life: 40,
+    why: 'Light, recyclable, any perforation pattern',
+    warn: '',
+    look: { rough: 0.35, metal: 0.8, tex: 'brushed' },
+  },
+  steel: {
+    idr: null,
+    src: 'no 2026 price source found',
+    ef: 2.4,
+    rho: 7850,
+    mpa: 250,
+    fire: 'A1',
+    life: 30,
+    why: 'Strong and cheap per kilo',
+    warn: 'Heavy; needs galvanising near the coast',
+    look: { rough: 0.45, metal: 0.7, tex: 'brushed' },
+  },
+  terra: {
+    idr: null,
+    src: 'no 2026 price source found',
+    ef: 0.45,
+    rho: 2000,
+    mpa: 8,
+    fire: 'A1',
+    life: 60,
+    why: 'Warm colour, non-combustible, ages well',
+    warn: 'Brittle; small modules only',
+    look: { rough: 0.8, metal: 0, tex: 'clay' },
+  },
+  hdpe: {
+    idr: null,
+    src: 'no 2026 price source found',
+    ef: 1.5,
+    rho: 950,
+    mpa: 20,
+    fire: 'E',
+    life: 20,
+    why: 'Recycled plastic, very light',
+    warn: 'Burns; low-rise use only',
+    look: { rough: 0.6, metal: 0, tex: 'smooth' },
+  },
+  wood: {
+    idr: null,
+    src: 'no 2026 price source found',
+    ef: 0.4,
+    rho: 600,
+    mpa: 24,
+    fire: 'D',
+    life: 25,
+    why: 'Lowest embodied carbon, natural look',
+    warn: 'Needs treatment and upkeep in humid climates',
+    look: { rough: 0.75, metal: 0, tex: 'grain' },
+  },
+  gfrc: {
+    idr: null,
+    src: 'no 2026 facade price found (ceiling GRC Rp 175–280k/m² installed)',
+    ef: 0.9,
+    rho: 2100,
+    mpa: 10,
+    fire: 'A1',
+    life: 50,
+    why: 'Free-form shapes, non-combustible',
+    warn: 'Heavy for thin screens',
+    look: { rough: 0.85, metal: 0, tex: 'concrete' },
+  },
+  bronze: {
+    idr: [650_000, 1_050_000],
+    src: 'import listings $40–65/m² at Rp 16,000/$ (2026)',
+    ef: 8.6,
+    rho: 2700,
+    mpa: 172,
+    fire: 'A1',
+    life: 40,
+    why: 'Dark metal look that hides dirt',
+    warn: 'Dark: runs hotter in the sun',
+    look: { rough: 0.35, metal: 0.8, tex: 'brushed' },
+  },
+  acp: {
+    idr: [185_000, 260_000],
+    src: 'ACP Seven 1220 × 2440 mm sheets, Pinhome (2022)',
+    ef: 5.5,
+    rho: 1380,
+    mpa: 100,
+    fire: 'B',
+    life: 25,
+    why: 'Flat, light, many colours, fast to install',
+    warn: 'Polyethylene core burns: use a fire-rated (FR/A2) core on tall buildings',
+    look: { rough: 0.3, metal: 0.55, tex: 'smooth' },
+  },
+  fcb: {
+    idr: [150_000, 160_000],
+    src: 'fibre cement 2400 × 1200 × 20 mm sheet listing, Indotrading',
+    ef: 1.1,
+    rho: 1400,
+    mpa: 8,
+    fire: 'A2',
+    life: 40,
+    why: 'Non-combustible and among the cheapest',
+    warn: 'Paint finish needs repainting every 8–10 years',
+    look: { rough: 0.85, metal: 0, tex: 'concrete' },
+  },
+  hpl: {
+    idr: [300_000, 460_000],
+    src: 'exterior compact HPL, IndiaMART ₹150–225/sq ft converted (2026)',
+    ef: 1.7,
+    rho: 1350,
+    mpa: 60,
+    fire: 'B',
+    life: 30,
+    why: 'Wood or solid look, UV and impact resistant',
+    warn: 'Order the fire-rated grade for tall buildings',
+    look: { rough: 0.5, metal: 0, tex: 'grain' },
+  },
+  wpc: {
+    idr: [340_000, 670_000],
+    src: 'exterior WPC cladding, IndiaMART ₹170–330/sq ft converted (2026)',
+    ef: 1.6,
+    rho: 1200,
+    mpa: 20,
+    fire: 'D',
+    life: 20,
+    why: 'Timber look without termites or oiling',
+    warn: 'Expands in heat; leave joints; burns',
+    look: { rough: 0.7, metal: 0, tex: 'grain' },
+  },
+  stone: {
+    idr: [250_000, 450_000],
+    src: 'andesite cladding, Brighton price guide (2025–26), plus Rp 150–250k/m² fixing',
+    ef: 0.1,
+    rho: 2600,
+    mpa: 10,
+    fire: 'A1',
+    life: 60,
+    why: 'Local stone, thermal mass, lasts decades',
+    warn: 'Heavy (50–70 kg/m²); needs mechanical anchors',
+    look: { rough: 0.9, metal: 0, tex: 'stone' },
+  },
+  ceramic: {
+    idr: [140_000, 200_000],
+    src: 'porcelain/granite tile retail, Graha Bangunan (Jun–Jul 2026)',
+    ef: 0.78,
+    rho: 2300,
+    mpa: 35,
+    fire: 'A1',
+    life: 50,
+    why: 'Does not fade, easy to clean, non-combustible',
+    warn: 'Needs a ventilated rail system outside',
+    look: { rough: 0.25, metal: 0, tex: 'glaze' },
+  },
+};
 
 export type Azimuth = 0 | 45 | 90 | 135 | 180 | 225 | 270 | 315;
 /** Facade orientations. Legacy `AZ`. */
@@ -226,4 +429,11 @@ export const OUTLINE_SHAPES: Record<'rect' | 'trap' | 'L' | 'pent', readonly (re
     [2, 20],
     [0, 8],
   ],
+};
+
+const kRp = (v: number) => (v >= 1e6 ? (v / 1e6).toFixed(2).replace(/\.?0+$/, '') + 'm' : Math.round(v / 1000) + 'k');
+/** #010: "Rp 185k–260k/m² est." or the honest no-source line. */
+export const materialPriceText = (m: MaterialKey): string => {
+  const p = MATERIAL_INFO[m].idr;
+  return p ? `Rp ${kRp(p[0])}–${kRp(p[1])}/m² est.` : 'No 2026 price source';
 };

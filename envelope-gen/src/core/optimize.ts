@@ -8,6 +8,7 @@ import { MASSING_DEFAULTS, TYPOLOGY_PRESETS } from './data/defaults';
 import {
   FACADE_TYPES,
   MATERIALS,
+  ALL_MATERIAL_KEYS,
   MATERIAL_KEYS,
   MOTIFS,
   MOTIF_KEYS,
@@ -29,6 +30,8 @@ const asP = (o: Record<string, number | string | boolean>): P => o as unknown as
 export interface OptimizeOptions {
   /** use GP Bayesian optimisation instead of ridge refinement (Insights → BO checkbox) */
   useBo: boolean;
+  /** #010: also try the market materials (default: the legacy seven, golden parity) */
+  allMat?: boolean;
 }
 
 /** Continuous parameters for the perforated search. Legacy `PKEYS`. */
@@ -73,7 +76,7 @@ export function runOptimize(ctx: Ctx, opt: OptimizeOptions): string {
   const mid = { open: 40, depth: 35, angle: 30, sz: 35, gv: 30, cl: 40, asp: 100, rot: 0, rsc: 0, fold: 0 };
   let bestMat = S.mat,
     bestMatScore = -1e9;
-  MATERIAL_KEYS.forEach((ma) => {
+  (opt.allMat ? ALL_MATERIAL_KEYS : MATERIAL_KEYS).forEach((ma) => {
     const r = scoreParams(ctx, { mat: ma, ...mid });
     if (r.score > bestMatScore) {
       bestMatScore = r.score;
@@ -133,7 +136,7 @@ export function runOptimize(ctx: Ctx, opt: OptimizeOptions): string {
     S.img && S.img.desc && S.imgw > 0
       ? ` The loaded image counted for ${S.imgw}% of the score (opening-pattern similarity ${(best.r.sim * 100).toFixed(0)}% plus material colour match).`
       : '';
-  return `Stage 0 tested all ${MATERIAL_KEYS.length} materials and picked ${MATERIALS[bestMat][0]}. Stage 1 evaluated all ${MOTIF_KEYS.length} motifs with that material and picked ${MOTIFS[bestMotif][0]}. Stage 2 sampled 10 random variations of that motif, fit a ridge-regression surrogate over open area, depth, angle, size variation, grid rhythm, clustering, aspect, rotation, scale and fold, then tried 6 refined candidates along its improving direction and confirmed each with the physics model. Result: aesthetic score ${best.r.aes.toFixed(2)}, OTTV −${best.r.red.toFixed(1)}%, wind load ${best.r.load.toFixed(2)} kPa, runoff risk ${(best.r.runoff * 100).toFixed(0)}%, mean open ${(best.r.open * 100).toFixed(0)}%. Massing is optimized separately with Shuffle massing in Base model.${imgNote}`;
+  return `Stage 0 tested all ${(opt.allMat ? ALL_MATERIAL_KEYS : MATERIAL_KEYS).length} materials and picked ${MATERIALS[bestMat][0]}. Stage 1 evaluated all ${MOTIF_KEYS.length} motifs with that material and picked ${MOTIFS[bestMotif][0]}. Stage 2 sampled 10 random variations of that motif, fit a ridge-regression surrogate over open area, depth, angle, size variation, grid rhythm, clustering, aspect, rotation, scale and fold, then tried 6 refined candidates along its improving direction and confirmed each with the physics model. Result: aesthetic score ${best.r.aes.toFixed(2)}, OTTV −${best.r.red.toFixed(1)}%, wind load ${best.r.load.toFixed(2)} kPa, runoff risk ${(best.r.runoff * 100).toFixed(0)}%, mean open ${(best.r.open * 100).toFixed(0)}%. Massing is optimized separately with Shuffle massing in Base model.${imgNote}`;
 }
 
 /** Kinetic search: material → blade shape → control rule → refinement. Legacy `runOptimizeKinetic`. */
@@ -141,7 +144,7 @@ export function runOptimizeKinetic(ctx: Ctx, opt: OptimizeOptions): string {
   const S = ctx.S;
   let bestMat = S.mat,
     bm = -1e9;
-  MATERIAL_KEYS.forEach((ma) => {
+  (opt.allMat ? ALL_MATERIAL_KEYS : MATERIAL_KEYS).forEach((ma) => {
     const r = scoreParams(ctx, { mat: ma });
     if (r.score > bm) {
       bm = r.score;

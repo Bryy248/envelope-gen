@@ -765,6 +765,73 @@ textarea.input {
   border-color: var(--blue);
 }
 
+/* #010 facade material: choice cards (a radio per card, guide "card") */
+.mat-picker {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--space-2);
+  min-inline-size: 0;
+}
+.mat-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-2);
+}
+.mat-card {
+  position: relative;
+  background: var(--bg-raised);
+  border: 2px solid transparent;
+  border-radius: var(--radius-inner);
+  padding: var(--space-2);
+  display: grid;
+  grid-template-columns: 40px 1fr;
+  column-gap: var(--space-2);
+  row-gap: 2px;
+  cursor: pointer;
+  color: var(--text);
+}
+.mat-card:has(> :checked) {
+  border-color: var(--blue);
+}
+/* non-colour sign of the choice, since the radio itself is hidden */
+.mat-card:has(> :checked)::after {
+  content: '✓' / '';
+  position: absolute;
+  top: 4px;
+  right: 8px;
+  font: 600 12px/16px var(--font-ui);
+  color: var(--blue);
+}
+.mat-card:has(> :focus-visible) {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
+/* the radio stays focusable and in the accessibility tree; the border and outline show the choice */
+.mat-card > input {
+  position: absolute;
+  opacity: 0;
+  inset: 0;
+  margin: 0;
+  cursor: pointer;
+}
+.mat-card > img {
+  grid-row: span 3;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--radius-small);
+  object-fit: cover;
+}
+.mat-card b {
+  font: 500 13px/16px var(--font-ui);
+}
+.mat-card small {
+  font-size: 11px;
+  line-height: 14px;
+  color: var(--text-muted);
+}
+
 /* ---------------- viewport */
 .viewport {
   background: var(--bg-card);
@@ -844,6 +911,47 @@ textarea.input {
   font-size: 12px;
   color: var(--text-muted);
   margin: 4px 0 0;
+}
+
+/* #012 sweet spots */
+.sweet {
+  display: grid;
+  gap: var(--space-3);
+  max-width: 860px;
+}
+.sweet-table th small {
+  display: block;
+  font-size: 11px;
+}
+.sweet-table th,
+.sweet-table td {
+  padding-inline: 6px;
+}
+.sweet-table td {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.sweet-table tr.current {
+  background: var(--bg-raised);
+}
+.sweet-table .d {
+  margin-left: 4px;
+  font-size: 10px;
+}
+.sweet-table .d.up {
+  color: var(--green);
+}
+.sweet-table .d.down {
+  color: var(--red-text);
+}
+/* where the value sits between the best (0) and the worst (1) found */
+.sweet-table .bar {
+  display: block;
+  height: 3px;
+  margin-top: 4px;
+  width: 48px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, var(--text-muted) calc(var(--t) * 100%), var(--line) 0);
 }
 
 /* ---------------- tables */
@@ -944,6 +1052,10 @@ dialog.dlg {
 }
 dialog.dlg:modal {
   overscroll-behavior: contain;
+}
+/* #012: the sweet-spot table needs the room of eight columns */
+dialog.dlg:has(.sweet) {
+  max-width: min(900px, 94vw);
 }
 dialog.dlg::backdrop {
   background: var(--backdrop);
@@ -1539,6 +1651,41 @@ dialog.dlg .card {
   stroke-dasharray: 3 4;
   stroke-width: 1;
 }
+/* #012 readable history: bullets per change and the value of the one under the pointer */
+.trend-plot {
+  position: relative;
+  width: 100%;
+  max-width: 260px;
+  cursor: crosshair;
+  border-radius: 4px;
+}
+.trend-plot:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
+.trend-bullet {
+  fill: var(--bg-card);
+  stroke: var(--blue);
+  stroke-width: 1.5;
+}
+.trend-bullet.at {
+  fill: var(--blue);
+  stroke: var(--bg-card);
+  stroke-width: 2;
+}
+.trend-tip {
+  position: absolute;
+  transform: translate(-50%, calc(-100% - 8px));
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: var(--text);
+  color: var(--bg-card);
+  font-size: 12px;
+  line-height: 18px;
+  white-space: nowrap;
+  pointer-events: none;
+  z-index: 3;
+}
 .trend-empty {
   stroke: var(--line);
   stroke-dasharray: 4 4;
@@ -2037,10 +2184,15 @@ dialog.dlg .card {
 .studio-title {
   top: 12px;
   left: 14px;
-  right: 180px;
+  max-width: calc(100% - 180px);
+  justify-self: start;
   display: grid;
   gap: 2px;
   font-size: 12px;
+  /* #011: the studio sky is light now; a dark plate keeps the title readable */
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: rgb(14 20 27 / 0.72);
 }
 .studio-title b {
   font-size: 15px;
@@ -2297,7 +2449,10 @@ dialog.dlg .card {
     inset: auto;
     margin: 6px 0 0;
     position-area: block-end span-inline-start;
-    position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+    position-try-fallbacks:
+      flip-block,
+      flip-inline,
+      flip-block flip-inline;
   }
 }
 .render-list {

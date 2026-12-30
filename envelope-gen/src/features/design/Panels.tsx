@@ -14,6 +14,7 @@ import { makeView, viewDim, viewMode, type OverlayMode } from '../../state/view'
 import { HOUR } from './sliderDefs';
 import type { FixMetric } from '../../core/fixMetric';
 import { openFix } from '../fix/store';
+import { SweetSpots } from './SweetSpots';
 
 const lvl = (v: number, g: number, o: number, lowGood: boolean): Level =>
   lowGood ? (v <= g ? 'g' : v <= o ? 'o' : 'r') : v >= g ? 'g' : v >= o ? 'o' : 'r';
@@ -111,6 +112,9 @@ export function Glance() {
             </button>
           ),
         )}
+      </div>
+      <div style={{ marginTop: 12 }}>
+        <SweetSpots />
       </div>
       <div style={{ display: 'grid', gap: 8, marginTop: 12 }}>
         {tips.length ? (

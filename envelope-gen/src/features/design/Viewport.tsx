@@ -18,13 +18,14 @@ import { sunHours } from '../../core/climate/sunHours';
 import { lutFor } from '../../render/colormap';
 import { FlowSliceView } from './FlowSliceView';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Check, PillTabs } from '../../components/ui';
+import { Check, PillTabs, Select } from '../../components/ui';
 import { sunPos } from '../../core/climate/sun';
 import { DESIGN_DAYS, MOTIFS, ORIENTATIONS } from '../../core/data/tables';
 import { kinPose } from '../../core/geometry/facade';
 import { cellAt } from '../../core/geometry/typology';
 import { GLARE_CATS, LAYERS, OK_COLOR, WORST_COLORS, WORST_INFO, type LayerKey } from '../../core/physics/layers';
 import { fieldLegend, isLayerMode, layerField, type LayerScale } from '../../render/colors';
+import { RAIN_PRESETS, rainIntensity } from '../../core/climate/rain';
 import { heatCol, runoffCol } from '../../core/physics/wind';
 import {
   applySelection,
@@ -58,6 +59,17 @@ const LEG: Partial<Record<OverlayMode, string>> = {
     'Runoff map: rainwater draining down the facade, accumulating per column. Darker blue = more water passing that point. Solid panels catch more than open ones; overhangs divert flow.',
   worst: WORST_INFO,
 };
+
+const STUDIO_MODES: readonly (readonly ['heat' | 'wind' | 'runoff', string])[] = [
+  ['heat', 'Heat'],
+  ['wind', 'Wind'],
+  ['runoff', 'Rain'],
+];
+
+// #011: pick the wind direction in the studio (sets manual wind), like the wind rose pick in Forma
+const WIND_FROM = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'].map(
+  (n, i) => [String(i * 45), `${n} (${i * 45}°)`] as const,
+);
 
 const LSCALES: readonly (readonly [LayerScale, string])[] = [
   ['target', 'Target scale'],
@@ -107,12 +119,19 @@ export function Viewport() {
   // lazy: probing creates a WebGL context, which must not happen on every render
   const [glOk] = useState(() => typeof document !== 'undefined' && webglAvailable());
   const gl = useRef(glOk);
-  // v4: the wind & heat studio takes the full width (no 2D elevation next to it)
-  const studio = studioWanted && show3d && glOk && (kind === 'wind' || kind === 'heat');
+  // v4: the studio takes the full width (no 2D elevation next to it); #011 adds the rain runoff mode
+  const studioKind = kind === 'wind' || kind === 'heat' || kind === 'runoff';
+  const studio = studioWanted && show3d && glOk && studioKind;
   const show2d = (split || dim === '2d') && !studio;
   const flow = useRef<FlowLayer | null>(null);
   const cfd = useCfd();
-  const cfdLayer = show3d && gl.current && (kind === 'wind' || kind === 'heat') ? kind : null;
+  // #011: the rain mode runs the wind solver (drops follow its wind); the plain 3D runoff layer runs nothing
+  const cfdLayer =
+    show3d && gl.current && (kind === 'wind' || kind === 'heat')
+      ? kind
+      : studio && kind === 'runoff'
+        ? ('wind' as const)
+        : null;
   const cfdField = cfdLayer === 'heat' ? cfd.field.heat : cfd.field.wind;
   const [flowRange, setFlowRange] = useState<{ lo: number; hi: number } | null>(null);
   const [stab, setStab] = useState<'3d' | 'plan' | 'section' | 'sun'>('3d');
@@ -228,6 +247,27 @@ export function Viewport() {
     });
     setFlowRange({ ...flow.current.range });
   }, [cfdLayer, cfd.frame, cfdField, cfd.cvd, cfd.particles, cfd.streams, cfd.arrows, S.wd, S.az]);
+
+  // #011 rain mode: drops over the site, wetting and runoff on the facade, puddles at the base
+  const rainOn = studio && kind === 'runoff',
+    rainI = rainIntensity(S);
+  useEffect(() => {
+    v3.current?.setRainView(rainOn ? { i: rainI, wd: S.wd, ws: S.ws } : null);
+    if (!flow.current) return;
+    if (!rainOn || !cfd.frame) {
+      flow.current.setRain(null);
+      return;
+    }
+    const r = (S.wd - S.az) * (Math.PI / 180);
+    flow.current.setRain({
+      i: rainI,
+      ws: S.ws,
+      wdx: Math.sin(r),
+      wdy: -Math.cos(r),
+      box: [-S.w / 2, S.w / 2, -0.6 - S.fd, Math.max(S.depth / 100, 0.05), S.h],
+      half: Math.max(S.w, S.fd, S.h) * 1.6,
+    });
+  }, [rainOn, rainI, cfd.frame, S.wd, S.ws, S.az, S.w, S.h, S.fd, S.depth]);
 
   // kinetic day animation (legacy `kinPlay`): poses blades without a full recompute
   useEffect(() => {
@@ -505,6 +545,39 @@ export function Viewport() {
         {show3d && (
           <div>
             {studio && (
+              <div className="row" style={{ gap: 8, marginBottom: 8 }}>
+                <PillTabs
+                  small
+                  label="Studio mode"
+                  items={STUDIO_MODES}
+                  value={kind as 'heat' | 'wind' | 'runoff'}
+                  onChange={(m) => setView('3d', m)}
+                />
+                <Select
+                  label="Wind from"
+                  value={String(Math.round(S.wd) % 360)}
+                  options={
+                    WIND_FROM.some(([v]) => +v === Math.round(S.wd) % 360)
+                      ? WIND_FROM
+                      : [
+                          [String(Math.round(S.wd) % 360), `${Math.round(S.wd) % 360}° (current)`] as const,
+                          ...WIND_FROM,
+                        ]
+                  }
+                  onChange={(v) => change({ wauto: false, wd: +v })}
+                />
+                {rainOn && (
+                  <PillTabs
+                    small
+                    label="Rain intensity"
+                    items={RAIN_PRESETS.map(([v, l]) => [v, `${l} ${v} mm/h`] as const)}
+                    value={rainI}
+                    onChange={(v) => change({ rainI: v })}
+                  />
+                )}
+              </div>
+            )}
+            {studio && (
               <PillTabs
                 small
                 label="Studio view"
@@ -548,7 +621,7 @@ export function Viewport() {
                       stab === 'plan' || stab === 'section'
                         ? document.querySelector<HTMLCanvasElement>('.studio-slice canvas')
                         : (v3.current?.snapshot() ?? null),
-                      t?.querySelector('b')?.textContent ?? 'Wind & heat studio',
+                      t?.querySelector('b')?.textContent ?? 'Heat, wind & rain studio',
                       t?.querySelector('span')?.textContent ?? '',
                       `${exportBase()}-${cfdLayer}-${stab}.png`,
                     );
@@ -557,7 +630,7 @@ export function Viewport() {
                   <ImageDown size={16} strokeWidth={1.5} aria-hidden /> Save image
                 </button>
               )}
-              {cfdLayer && (
+              {(cfdLayer || (studioKind && show3d && gl.current)) && (
                 <button
                   type="button"
                   className={'btn small' + (studio ? '' : ' primary')}
@@ -570,7 +643,7 @@ export function Viewport() {
                   ) : (
                     <Maximize2 size={16} strokeWidth={1.5} aria-hidden />
                   )}{' '}
-                  {studio ? 'Close studio' : 'Open wind & heat studio'}
+                  {studio ? 'Close studio' : 'Open heat, wind & rain studio'}
                 </button>
               )}
             </div>
@@ -648,6 +721,7 @@ export function Viewport() {
                       field={cfdField}
                       zs={cfd.zs}
                       view={stab === 'section' ? 'section' : stab === 'sun' ? 'sun' : 'plane'}
+                      rain={rainOn ? rainI : undefined}
                     />
                     <StudioHud
                       frame={cfd.frame}

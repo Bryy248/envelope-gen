@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import type { CfdSlice, FlowVolume } from '../core/cfd/sim';
 import { clamp } from '../lib/math';
+import { dropSpeed, medianDrop } from '../core/climate/rain';
 import { FIELD_INFO, lutFor, type FlowField } from './colormap';
 import type { Viewport3D } from './viewport3d';
 
@@ -20,6 +21,20 @@ export interface FlowOptions {
   /** wind direction in the plan (unit), to seed streamlines upstream */
   wdx: number;
   wdy: number;
+}
+
+/** #011 rain over the studio: intensity, the free wind, and the building box that stops drops (plan coordinates). */
+export interface RainOptions {
+  /** mm/h */
+  i: number;
+  /** free-stream wind at 10 m, m/s, blowing along (wdx, wdy) in the plan */
+  ws: number;
+  wdx: number;
+  wdy: number;
+  /** building box: x0, x1, y0, y1 (plan) and height (m) */
+  box: [number, number, number, number, number];
+  /** area the rain covers around the building: half side (m) */
+  half: number;
 }
 
 export interface FlowRange {
@@ -59,6 +74,10 @@ export class FlowLayer {
   } | null = null;
   private raf = 0;
   private lastStreams = 0;
+  /** #011 rain: drop positions (plan x, y, height) and white streaks */
+  private rain: RainOptions | null = null;
+  private drops: Float32Array | null = null;
+  private rainLines: THREE.LineSegments;
   private readonly reduce =
     typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
@@ -115,7 +134,13 @@ export class FlowLayer {
       new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.95, depthWrite: false }),
     );
     this.arrows.frustumCulled = false;
-    v.flow.add(this.planMesh, this.secMesh, this.trails, this.streams, this.streams3d, this.arrows);
+    this.rainLines = new THREE.LineSegments(
+      new THREE.BufferGeometry(),
+      new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.55, depthWrite: false }),
+    );
+    this.rainLines.frustumCulled = false;
+    this.rainLines.visible = false;
+    v.flow.add(this.planMesh, this.secMesh, this.trails, this.streams, this.streams3d, this.arrows, this.rainLines);
     this.planMesh.visible = this.secMesh.visible = false;
   }
 
@@ -232,6 +257,21 @@ export class FlowLayer {
         d[p + 3] = 255;
       }
     }
+    // #011 contour lines: darken the cells where the value crosses one of 8 equal steps
+    for (let b = 1; b < h; b++)
+      for (let a = 1; a < w; a++) {
+        const o = b * w + a;
+        if (s.solid[o] || s.solid[o - 1] || s.solid[o - w]) continue;
+        const l0 = Math.floor((vals[o] - lo) * sc * (8 / 255)),
+          l1 = Math.floor((vals[o - 1] - lo) * sc * (8 / 255)),
+          l2 = Math.floor((vals[o - w] - lo) * sc * (8 / 255));
+        if (l0 !== l1 || l0 !== l2) {
+          const p = ((flip ? h - 1 - b : b) * w + a) * 4;
+          d[p] *= 0.72;
+          d[p + 1] *= 0.72;
+          d[p + 2] *= 0.72;
+        }
+      }
     c.putImageData(img, 0, 0);
   }
 
@@ -514,11 +554,114 @@ export class FlowLayer {
   private loop = (): void => {
     this.raf = 0;
     if (!this.plan || !this.opt) return;
-    const animate = this.opt.particles && !this.reduce;
-    if (animate) this.stepParticles();
+    const parts = this.opt.particles && !this.reduce,
+      rain = !!this.rain && !this.reduce;
+    if (parts) this.stepParticles();
+    if (rain) this.stepRain(1 / 60);
     this.v.render();
-    if (animate) this.raf = requestAnimationFrame(this.loop);
+    if (parts || rain) this.raf = requestAnimationFrame(this.loop);
   };
+
+  /**
+   * #011: wind (m/s, plan u, v and vertical w) at a point: the 3D solver volume when there is one, else the plan slice
+   * scaled to the height with the 0.22 power law, else the free stream. Null inside a solid.
+   */
+  windAt(x: number, y: number, z: number): [number, number, number] | null {
+    if (this.vol) return this.vel3(x, y, z);
+    const r = this.rain,
+      pl = this.plan;
+    if (pl) {
+      const q = this.vel(x, y);
+      if (!q) return null;
+      const f = Math.pow(Math.max(z, 0.5) / Math.max(pl.z, 0.5), 0.22);
+      return [q[0] * f, q[1] * f, 0];
+    }
+    const f = r ? r.ws * Math.pow(Math.max(z, 0.5) / 10, 0.22) : 0;
+    return [(r?.wdx ?? 0) * f, (r?.wdy ?? 0) * f, 0];
+  }
+
+  /** #011: start, change or stop the rain (null). Reduced motion draws one still frame of streaks. */
+  setRain(o: RainOptions | null): void {
+    this.rain = o;
+    this.rainLines.visible = !!o;
+    if (!o) {
+      this.drops = null;
+      this.v.render();
+      return;
+    }
+    // more drops in heavier rain, capped for speed
+    const n = Math.round(clamp(900 * Math.sqrt(o.i), 600, 5200));
+    if (!this.drops || this.drops.length !== n * 3) {
+      this.drops = new Float32Array(n * 3);
+      for (let k = 0; k < n; k++) this.spawnDrop(k, true);
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 6), 3));
+      this.rainLines.geometry.dispose();
+      this.rainLines.geometry = g;
+    }
+    this.stepRain(0);
+    if (this.reduce) this.v.render();
+    else if (!this.raf) this.raf = requestAnimationFrame(this.loop);
+  }
+
+  private spawnDrop(k: number, anywhere: boolean): void {
+    const r = this.rain!,
+      d = this.drops!,
+      top = Math.max(r.box[4] * 1.6, 25),
+      // seed upwind so the slanted rain still covers the whole area
+      ux = -r.wdx * r.ws * (top / 6.5),
+      uy = -r.wdy * r.ws * (top / 6.5);
+    d[k * 3] = (Math.random() * 2 - 1) * r.half + ux * (anywhere ? 0.5 : 1);
+    d[k * 3 + 1] = (Math.random() * 2 - 1) * r.half + uy * (anywhere ? 0.5 : 1);
+    d[k * 3 + 2] = anywhere ? Math.random() * top : top * (0.9 + Math.random() * 0.1);
+  }
+
+  /** Move every drop by dt seconds and write its streak (the path of the last ~0.12 s). */
+  private stepRain(dt: number): void {
+    const r = this.rain!,
+      d = this.drops!,
+      pos = (this.rainLines.geometry.getAttribute('position') as THREE.BufferAttribute).array as Float32Array,
+      vt = dropSpeed(medianDrop(r.i)),
+      [bx0, bx1, by0, by1, bh] = r.box,
+      n = d.length / 3,
+      streak = 0.12;
+    for (let k = 0; k < n; k++) {
+      let x = d[k * 3],
+        y = d[k * 3 + 1],
+        z = d[k * 3 + 2];
+      const w = this.windAt(x, y, z) ?? [0, 0, 0],
+        vx = w[0],
+        vy = w[1],
+        vz = w[2] - vt;
+      x += vx * dt;
+      y += vy * dt;
+      z += vz * dt;
+      // the drop hits the ground or the building: a new one starts at the top
+      if (
+        z <= 0 ||
+        (x > bx0 && x < bx1 && y > by0 && y < by1 && z < bh) ||
+        Math.abs(x) > r.half * 2.2 ||
+        Math.abs(y) > r.half * 2.2
+      ) {
+        this.spawnDrop(k, false);
+        x = d[k * 3];
+        y = d[k * 3 + 1];
+        z = d[k * 3 + 2];
+      }
+      d[k * 3] = x;
+      d[k * 3 + 1] = y;
+      d[k * 3 + 2] = z;
+      // plan (x, y, height) → viewport (x, height, y)
+      const o = k * 6;
+      pos[o] = x;
+      pos[o + 1] = z;
+      pos[o + 2] = y;
+      pos[o + 3] = x - vx * streak;
+      pos[o + 4] = z - vz * streak;
+      pos[o + 5] = y - vy * streak;
+    }
+    (this.rainLines.geometry.getAttribute('position') as THREE.BufferAttribute).needsUpdate = true;
+  }
 
   hide(): void {
     if (this.raf) cancelAnimationFrame(this.raf);
@@ -526,6 +669,9 @@ export class FlowLayer {
     this.plan = null;
     this.planMesh.visible = this.secMesh.visible = this.trails.visible = this.streams.visible = false;
     this.streams3d.visible = this.arrows.visible = false;
+    this.rain = null;
+    this.drops = null;
+    this.rainLines.visible = false;
     this.last3d = null;
     this.vol = null;
     this.P = null;
@@ -535,7 +681,15 @@ export class FlowLayer {
   dispose(): void {
     if (this.raf) cancelAnimationFrame(this.raf);
     this.raf = 0;
-    for (const o of [this.planMesh, this.secMesh, this.trails, this.streams, this.streams3d, this.arrows]) {
+    for (const o of [
+      this.planMesh,
+      this.secMesh,
+      this.trails,
+      this.streams,
+      this.streams3d,
+      this.arrows,
+      this.rainLines,
+    ]) {
       this.v.flow.remove(o);
       o.geometry.dispose();
       (o.material as THREE.Material).dispose();

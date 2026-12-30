@@ -4,6 +4,7 @@
 import { Pause, Play } from 'lucide-react';
 import { useEffect, useId, useState } from 'react';
 import { sunPos } from '../../core/climate/sun';
+import { drivingRain, rainAngle, rainLabel } from '../../core/climate/rain';
 import { designDoy, doyLabel } from '../../core/climate/windSource';
 import { record } from '../../state/actions';
 import type { CfdFrame } from '../../state/cfd';
@@ -21,19 +22,25 @@ export function StudioTitle({
   field,
   zs,
   view = 'plane',
+  rain,
 }: {
   field: FlowField;
   zs: number;
   view?: 'plane' | 'section' | 'sun';
+  /** #011 rain mode: intensity, mm/h */
+  rain?: number;
 }) {
   const S = useDesign((s) => s.params);
   const src = S.wauto ? SRC[S.wsrc ?? 'year'] : 'manual';
+  const dr = rain != null ? drivingRain(S.ws, rain, S.wd, S.az) : 0;
   return (
     <div className="studio-title">
       <b>
         {view === 'sun'
           ? 'Hours of direct sun on the ground'
-          : `${FIELD_INFO[field].label}, ${view === 'section' ? 'vertical section' : `${zs.toFixed(1)} m plane`}`}
+          : rain != null
+            ? `Wind-driven rain, ${rain} mm/h (${rainLabel(rain).toLowerCase()}, est.): ${dr.toFixed(1)} l/m²·h on the facade, rain ${Math.round((rainAngle(S.ws, rain) * 180) / Math.PI)}° from vertical`
+            : `${FIELD_INFO[field].label}, ${view === 'section' ? 'vertical section' : `${zs.toFixed(1)} m plane`}`}
       </b>
       <span>
         {siteName()}, {doyLabel(designDoy(S))} {hhmm(S.hr)} · wind {S.ws.toFixed(1)} m/s from {Math.round(S.wd)}° ({src}

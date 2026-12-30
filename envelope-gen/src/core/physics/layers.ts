@@ -90,8 +90,30 @@ const DENS: Record<string, number> = {
     wood: 500,
     gfrc: 2100,
     bronze: 2700,
+    // #010 market materials
+    acp: 1380,
+    fcb: 1400,
+    hpl: 1350,
+    wpc: 1200,
+    stone: 2600,
+    ceramic: 2300,
   },
-  EF: Record<string, number> = { alu: 8.2, steel: 2.4, terra: 0.45, hdpe: 1.5, wood: 0.4, gfrc: 0.9, bronze: 8.6 };
+  EF: Record<string, number> = {
+    alu: 8.2,
+    steel: 2.4,
+    terra: 0.45,
+    hdpe: 1.5,
+    wood: 0.4,
+    gfrc: 0.9,
+    bronze: 8.6,
+    // #010 market materials (ICE v3 typical values, estimate)
+    acp: 5.5,
+    fcb: 1.1,
+    hpl: 1.7,
+    wpc: 1.6,
+    stone: 0.1,
+    ceramic: 0.78,
+  };
 const matKey = (S: DesignParams, c: Cell) =>
   S.mat2 === 'none' ? S.mat : (S.msplitDir === 'h' ? c.x / S.w : c.y / S.h) < S.msplit / 100 ? S.mat : S.mat2;
 const sc = (h: number, s: number, l: number) => `hsl(${h},${s}%,${l}%)`,

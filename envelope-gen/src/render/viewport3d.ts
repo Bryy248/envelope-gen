@@ -5,11 +5,27 @@ import * as THREE from 'three';
 import { Reflector } from 'three/examples/jsm/objects/Reflector.js';
 import { clamp, R } from '../lib/math';
 import type { Ctx } from '../core/context';
-import { DESIGN_DAYS, MATERIALS } from '../core/data/tables';
+import { DESIGN_DAYS, MATERIAL_INFO, MATERIALS } from '../core/data/tables';
 import { sunPos } from '../core/climate/sun';
 import { hash, inPoly, poly, spanAt } from '../core/geometry/basics';
 import { cellAt, egDep, etLc, framePolys, fxPolys, lattice, nearCell, origP, pvSel } from '../core/geometry/typology';
+import {
+  bvModuleRgb,
+  bvRowShare,
+  bvThinOpacity,
+  etfeFrit,
+  fireStopLines,
+  greenCanMax,
+  greenLeafDry,
+  greenLeafKeep,
+  origamiFolds,
+  origamiPv,
+  origamiShift,
+  slatTilt,
+} from '../core/variation/look';
 import { paramAtS } from '../core/variation/typology';
+import { drivingRain, wetting, windSide } from '../core/climate/rain';
+import { runoffVal } from '../core/physics/wind';
 import { vxOf } from '../core/variation/params';
 import { warpPoint } from '../core/geometry/massing';
 import { bladeGeometry, outlineShape, screenGeometry } from '../core/export/formats';
@@ -32,7 +48,7 @@ import { computeDesign } from '../core/evaluate';
 import { accessoryMeshes } from '../core/geometry/components';
 import { anyFx, PhotorealPipeline, RENDER_OFF, type RenderOpts } from './photoreal';
 import { EnvironmentCache, MOOD_EXPOSURE } from './environment';
-import { normalTexture, type Finish } from './textures';
+import { materialTile, normalTexture, type Finish } from './textures';
 
 /** Spec #007: fog colour at the horizon per environment mood (the sky follows the design sun). */
 const FOG_MOOD = { overcast: 0xc9ced3, studio: 0xc4c4c4, golden: 0xe2b98f } as const;
@@ -76,8 +92,6 @@ function clipPlanes(S: { w: number; h: number }, r: Rect): THREE.Plane[] {
 
 const sq = Math.sqrt;
 export type CameraPreset = 'front' | 'oblique' | 'bird' | 'eye' | 'overview' | 'top';
-
-const STUDIO_BG = 0x0e141b;
 
 interface Item {
   x: number;
@@ -261,8 +275,9 @@ export class Viewport3D {
       // after AeroBIM fitCamera: from the upper corner, the whole site in view
       this.eye = null;
       this.th = -0.65;
-      this.ph = 0.47;
-      this.rad = L * 1.25;
+      this.ph = 0.42;
+      // #011: the building fills about a third of the view, so the studio reads as 3D rather than a flat map
+      this.rad = this.studioL ? Math.max(big * 3.4, L * 0.6) : L * 1.25;
     } else if (key === 'top') {
       this.eye = null;
       this.th = 0;
@@ -551,12 +566,13 @@ export class Viewport3D {
         add(new THREE.BoxGeometry(w, h, 15), { color: 0xaab2bd, roughness: 0.9 }, x, -S.h / 2 + h / 2, d + 7.5, true);
     });
     add(new THREE.BoxGeometry(S.w, S.h, S.fd), { color: 0xbab4a6 }, 0, 0, -0.6 - S.fd / 2);
-    // studio: a dark ground the size of the far clip, so the coloured CFD plane reads against it
+    // studio (#011): grass to the far clip, paving round the building, trees beyond the analysis area
     const gs = this.studioL ? Math.max(260, this.studioL * 6) : 260,
       gr = new THREE.Mesh(
         this.geo(new THREE.PlaneGeometry(gs, gs)),
-        this.mat({ color: this.studioL ? 0x1c2630 : 0x7b8b72 }, { finish: 'porous', repeat: 60 }),
+        this.mat({ color: this.studioL ? 0x5f7a4c : 0x7b8b72 }, { finish: 'porous', repeat: 60 }),
       );
+    if (this.studioL) this.studioSite(ctx);
     gr.rotation.x = -Math.PI / 2;
     gr.position.y = -S.h / 2 - 0.01;
     gr.receiveShadow = true;
@@ -637,6 +653,7 @@ export class Viewport3D {
     this.flow.position.set(this.grp.position.x, this.grp.position.y - S.h / 2, this.grp.position.z);
     this.deco.position.copy(this.flow.position);
     if (this.studioL) this.decorate(ctx);
+    if (this.studioL && this.rainView) this.rainOverlay(ctx, this.rainView);
     this.background(ctx);
     this.applyEnv(ctx);
     this.render();
@@ -644,7 +661,7 @@ export class Viewport3D {
 
   /** Plain background colour (studio or sky by sun height); the environment replaces it when #007 env is on. */
   private background(ctx: Ctx): void {
-    this.sc.background = this.lin(new THREE.Color(this.studioL ? STUDIO_BG : skyColorHex(ctx.SUN.al)));
+    this.sc.background = this.lin(new THREE.Color(skyColorHex(ctx.SUN.al)));
   }
 
   /** The screen (perforated panels or kinetic blades) of one design. Zones call it once per clipped rectangle. */
@@ -664,8 +681,8 @@ export class Viewport3D {
               color: new THREE.Color(
                 safeCss(kd === 'plain' ? matCol(ctx, q) : (fld?.css(q.x, q.y) ?? cellCol(ctx, q, kd))),
               ),
-              roughness: 0.5,
-              metalness: S.mat === 'alu' || S.mat === 'steel' ? 0.5 : 0.05,
+              roughness: MATERIAL_INFO[S.mat].look.rough,
+              metalness: MATERIAL_INFO[S.mat].look.metal * 0.6,
               side: THREE.DoubleSide,
             }),
           ),
@@ -699,6 +716,12 @@ export class Viewport3D {
         map.wrapS = map.wrapT = THREE.ClampToEdgeWrapping;
         const t = map;
         this.disposers.push(() => t.dispose());
+      } else if (kd === 'plain' && S.mat2 === 'none') {
+        // #010: the material's own texture (1 tile per metre; UVs are metres), mean colour = the material colour
+        map = new THREE.CanvasTexture(materialTile(MATERIAL_INFO[S.mat].look.tex, MATERIALS[S.mat][4]));
+        map.wrapS = map.wrapT = THREE.RepeatWrapping;
+        const t = map;
+        this.disposers.push(() => t.dispose());
       } else if (kd !== 'plain' || S.mat2 !== 'none') {
         const ps = geo.attributes.position,
           col = new Float32Array(ps.count * 3);
@@ -727,7 +750,9 @@ export class Viewport3D {
           vertexColors: vc,
           ...(map ? { map } : {}),
           roughness: 0.6,
-          metalness: !vc && !map && (S.mat === 'alu' || S.mat === 'steel') ? 0.5 : 0.05,
+          ...(fld || vc
+            ? { metalness: 0.05 }
+            : { metalness: MATERIAL_INFO[S.mat].look.metal * 0.6, roughness: MATERIAL_INFO[S.mat].look.rough }),
           side: THREE.DoubleSide,
         }),
       );
@@ -941,6 +966,11 @@ export class Viewport3D {
             for (let f = 0; f < nf; f++)
               it.push({ x, y: (f + 0.5) * fh, z: z0 + cavF[f] / 2, sx: 0.04, sy: fh, sz: cavF[f] });
           else it.push({ x, y: H / 2, z: z0 + cav / 2, sx: 0.04, sy: H, sz: cav });
+      // #009 fire-stop plates across the cavity
+      fireStopLines(S).forEach((f) => {
+        const c = cavAtLine(f);
+        it.push({ x: W / 2, y: f * fh, z: z0 + c / 2, sx: W, sy: 0.12, sz: c });
+      });
       inst(box, M_({ color: 0x44506a, roughness: 0.5, metalness: 0.4 }), it, true);
       const dm: Item[] = [];
       for (let f = 0; f < nf; f++)
@@ -971,7 +1001,7 @@ export class Viewport3D {
             x: W / 2,
             y: (f + 0.15 + (0.7 * n) / (ns + 1)) * fh,
             z: z0 + cavF[f] * 0.5,
-            rx: -0.5,
+            rx: slatTilt(S),
             sx: W * 0.97,
             sy: 0.012,
             sz: 0.1,
@@ -1002,28 +1032,34 @@ export class Viewport3D {
         col = { mono: 0x1b2a4a, thin: 0x3a5a8c, color: 0x8a4f6a }[tech],
         T_ = S.bvTilt * R,
         it: Item[] = [];
-      const sel = pvSel(S, B);
+      const sel = pvSel(S, B),
+        share = bvRowShare(S),
+        custom = !!bvModuleRgb(S, 0);
       B.cells.forEach((q) => {
         if (q.out || !sel.has(q.i + ',' + q.j)) return;
+        // #009 sawtooth row gap and module look
+        const h = q.ch * 0.9 * share,
+          mc = bvModuleRgb(S, q.j);
         it.push({
           x: q.x,
-          y: q.y,
-          z: z0 + 0.02 + q.ch * 0.45 * Math.sin(T_),
+          y: q.y + (q.ch * 0.9 - h) / 2,
+          z: z0 + 0.02 + (h / 2) * Math.sin(T_),
           rx: -T_,
           sx: q.cw * 0.94,
-          sy: q.ch * 0.9,
+          sy: h,
           sz: 0.03,
+          col: mc ? `rgb(${mc.join(',')})` : undefined,
         });
       });
       inst(
         box,
         M_({
-          color: col,
+          color: custom ? 0xffffff : col,
           map: tex,
           roughness: 0.25,
           metalness: 0.55,
           transparent: tech === 'thin',
-          opacity: tech === 'thin' ? 0.55 : 1,
+          opacity: tech === 'thin' ? bvThinOpacity(S) : 1,
         }),
         it,
         true,
@@ -1035,11 +1071,20 @@ export class Viewport3D {
         dp = S.orDepth / 100,
         rb = { tri: p / sq(3), hex: p / sq(3), dia: p * 0.7071 }[S.orGrid] * 0.98,
         // v5: folds per zone (massing curvature); one group of petals per fold count
-        foldsAt = (y: number) => (S.vx ? Math.max(3, Math.round(paramAtS(S, 'orFolds', y))) : S.orFolds),
-        byFolds = new Map<number, typeof L>();
+        // #009 also capped by the zone maximum, and PV facets as their own group (key < 0)
+        foldsAt = (y: number) => origamiFolds(S, y),
+        byFolds = new Map<number, typeof L>(),
+        [shx, shy] = origamiShift(S);
       L.forEach((c) => {
-        const k = foldsAt(c.c[1]);
+        const k = foldsAt(c.c[1]) * (origamiPv(S, c.c[0], c.c[1]) ? -1 : 1);
         byFolds.set(k, [...(byFolds.get(k) ?? []), c]);
+      });
+      const pvPetal = M_({
+        color: 0x1d2b4a,
+        roughness: 0.3,
+        metalness: 0.5,
+        flatShading: true,
+        side: THREE.DoubleSide,
       });
       const petal = M_({
         color: 0xe9eef5,
@@ -1048,18 +1093,28 @@ export class Viewport3D {
         flatShading: true,
         side: THREE.DoubleSide,
       });
-      byFolds.forEach((cells, folds) => {
-        const g = this.geo(new THREE.CylinderGeometry(rb * Math.max(0.06, eo * 0.85), rb, dp, folds, 1, true));
+      byFolds.forEach((cells, key) => {
+        const folds = Math.abs(key),
+          g = this.geo(new THREE.CylinderGeometry(rb * Math.max(0.06, eo * 0.85), rb, dp, folds, 1, true));
         g.rotateX(Math.PI / 2);
         inst(
           g,
-          petal,
+          key < 0 ? pvPetal : petal,
           cells.map((c) => {
             const q = nearCell(B, c.c[0], c.c[1]),
               // v5: the zone's own depth (massing response)
               zk = S.vx ? paramAtS(S, 'orDepth', c.c[1]) / Math.max(S.orDepth, 1e-6) : 1,
               k = (q ? 0.65 + 0.7 * (1 - q.o) : 1) * zk;
-            return { x: c.c[0], y: c.c[1], z: z0 + (dp * k) / 2, sz: k, rz: S.orGrid === 'dia' ? Math.PI / 4 : 0 };
+            // #009 blocking bias: petals lean so the opening turns away from the blocked side
+            return {
+              x: c.c[0],
+              y: c.c[1],
+              z: z0 + (dp * k) / 2,
+              sz: k,
+              rx: shy * 0.9,
+              ry: -shx * 0.9,
+              rz: S.orGrid === 'dia' ? Math.PI / 4 : 0,
+            };
           }),
           true,
         );
@@ -1070,7 +1125,15 @@ export class Viewport3D {
         it: Item[] = [],
         pc = { mod: 0x5f4a38, trel: 0x6b7280, hyd: 0x8a8272 }[sys];
       pl.forEach((o) => {
-        if (o.k === 'cable') it.push({ x: o.p[0][0], y: H / 2, z: z0 + 0.15, sx: 0.012, sy: H, sz: 0.012 });
+        if (o.k === 'cable')
+          it.push({
+            x: o.p[0][0],
+            y: (o.p[0][1] + o.p[1][1]) / 2,
+            z: z0 + 0.15,
+            sx: 0.012,
+            sy: Math.abs(o.p[1][1] - o.p[0][1]),
+            sz: 0.012,
+          });
         else {
           const w = o.p[1][0] - o.p[0][0],
             h = o.p[2][1] - o.p[0][1];
@@ -1085,10 +1148,13 @@ export class Viewport3D {
         }
       });
       inst(box, M_({ color: pc, roughness: 0.9 }), it);
-      const n = Math.min(2200, Math.round(((W * H * S.grLAI * S.grCan) / 100) * 7)),
+      const n = Math.min(2200, Math.round(((W * H * S.grLAI * greenCanMax(S)) / 100) * 7)),
         gr = [0x2f7d3a, 0x3f9a46, 0x58b05a, 0x245f2c, 0x7cc06a],
+        keep = greenLeafKeep(S),
         lv: Item[] = [];
-      for (let i = 0; i < n; i++)
+      for (let i = 0; i < n; i++) {
+        // #009 canopy cover per zone and the deciduous share (same leaves as the 2D elevation)
+        if (!keep(hash(S.seed, i, 5, 43) * H, hash(S.seed, i, 13, 97))) continue;
         lv.push({
           x: hash(S.seed, i, 3, 41) * W,
           y: hash(S.seed, i, 5, 43) * H,
@@ -1098,8 +1164,9 @@ export class Viewport3D {
           sx: 0.2,
           sy: 0.14,
           sz: 0.008,
-          col: gr[i % 5],
+          col: greenLeafDry(S, i) ?? gr[i % 5],
         });
+      }
       inst(box, this.mat({ color: 0xffffff, roughness: 0.8, side: THREE.DoubleSide }, { trans: 0.9 }), lv, true);
     } else if (Ty === 'eggcrate') {
       const th = S.egThk / 1000,
@@ -1113,7 +1180,16 @@ export class Viewport3D {
           { x: q.x - q.cw / 2, y: q.y, z: z0 + d / 2, sx: th, sy: q.ch, sz: d },
         );
       });
-      inst(box, M_({ color: MATERIALS[S.mat][4], roughness: 0.5, metalness: 0.45 }), it, true);
+      inst(
+        box,
+        M_({
+          color: MATERIALS[S.mat][4],
+          roughness: MATERIAL_INFO[S.mat].look.rough,
+          metalness: MATERIAL_INFO[S.mat].look.metal * 0.6,
+        }),
+        it,
+        true,
+      );
     } else if (Ty === 'etfe') {
       const L = etLc(S),
         nx = Math.max(1, Math.round(W / L)),
@@ -1125,16 +1201,21 @@ export class Viewport3D {
       const g = this.geo(new THREE.SphereGeometry(1, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2));
       g.rotateX(Math.PI / 2);
       // frit texture: deterministic dots (the legacy used Math.random here, which is display-only)
-      const cv = document.createElement('canvas');
-      cv.width = cv.height = 256;
-      const c = cv.getContext('2d')!;
-      c.fillStyle = '#fff';
-      for (let i = 0; i < Math.round(400 * fr); i++) {
-        c.beginPath();
-        c.arc(hash(S.seed, i, 1, 61) * 256, hash(S.seed, i, 2, 62) * 256, 3 + hash(S.seed, i, 3, 63) * 3, 0, 7);
-        c.fill();
-      }
-      const tex = new THREE.CanvasTexture(cv);
+      const fritTex = (f: number) => {
+        const cv = document.createElement('canvas');
+        cv.width = cv.height = 256;
+        const c = cv.getContext('2d')!;
+        c.fillStyle = '#fff';
+        for (let i = 0; i < Math.round(400 * f); i++) {
+          c.beginPath();
+          c.arc(hash(S.seed, i, 1, 61) * 256, hash(S.seed, i, 2, 62) * 256, 3 + hash(S.seed, i, 3, 63) * 3, 0, 7);
+          c.fill();
+        }
+        const t = new THREE.CanvasTexture(cv);
+        this.disposers.push(() => t.dispose());
+        return t;
+      };
+      const tex = fritTex(fr);
       const pp = poly(S),
         cells: [number, number][] = [];
       for (let j = 0; j < ny; j++)
@@ -1168,17 +1249,32 @@ export class Viewport3D {
           })),
         );
       }
-      inst(
-        g,
-        M_({ color: 0xffffff, map: tex, transparent: true, alphaTest: 0.5, roughness: 0.3, side: THREE.DoubleSide }),
-        cells.map((q) => ({
-          x: q[0],
-          y: q[1],
-          z: z0 + 0.04,
-          sx: (w / 2) * 0.962,
-          sy: (h / 2) * 0.962,
-          sz: bg * 1.004,
-        })),
+      // #009 frit per zone and gradient: one frit texture per level (5 % steps); a single level without variation
+      const byFrit = new Map<number, [number, number][]>();
+      cells.forEach((q) => {
+        const f = S.vx ? Math.round(etfeFrit(S, q[1]) * 20) / 20 : fr;
+        byFrit.set(f, [...(byFrit.get(f) ?? []), q]);
+      });
+      byFrit.forEach((qs, f) =>
+        inst(
+          g,
+          M_({
+            color: 0xffffff,
+            map: f === fr ? tex : fritTex(f),
+            transparent: true,
+            alphaTest: 0.5,
+            roughness: 0.3,
+            side: THREE.DoubleSide,
+          }),
+          qs.map((q) => ({
+            x: q[0],
+            y: q[1],
+            z: z0 + 0.04,
+            sx: (w / 2) * 0.962,
+            sy: (h / 2) * 0.962,
+            sz: bg * 1.004,
+          })),
+        ),
       );
       const fr_: Item[] = [];
       for (let i = 0; i <= nx; i++) fr_.push({ x: i * w, y: H / 2, z: z0 + 0.04, sx: 0.06, sy: H, sz: 0.08 });
@@ -1265,6 +1361,137 @@ export class Viewport3D {
   }
 
   /** PNG of the current view (the drawing buffer is read right after rendering). */
+  /** #011 rain mode of the studio: intensity (mm/h), wind from `wd` at `ws` m/s; null = no rain on the facade */
+  private rainView: { i: number; wd: number; ws: number } | null = null;
+  setRainView(o: { i: number; wd: number; ws: number } | null): void {
+    const same = JSON.stringify(o) === JSON.stringify(this.rainView);
+    this.rainView = o;
+    if (!same && this.last) this.update(this.last.ctx, this.last.kd);
+  }
+
+  /** #011: paving round the building and low-poly trees in a ring beyond the analysis area. */
+  private studioSite(ctx: Ctx): void {
+    const S = ctx.S,
+      L = this.studioL,
+      y0 = -S.h / 2;
+    const pv = new THREE.Mesh(
+      this.geo(new THREE.PlaneGeometry(S.w + 16, S.fd + 16)),
+      this.mat({ color: 0x9c9a92, roughness: 0.95 }, { finish: 'porous', repeat: 8 }),
+    );
+    pv.rotation.x = -Math.PI / 2;
+    pv.position.set(0, y0 + 0.005, -0.6 - S.fd / 2);
+    pv.receiveShadow = true;
+    this.grp.add(pv);
+    const n = 46,
+      trunk: Item[] = [],
+      crown: Item[] = [];
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2 + hash(7, i, 1, 3) * 0.12,
+        r = L * (0.62 + 0.4 * hash(7, i, 2, 5)),
+        h = 6 + 7 * hash(7, i, 3, 7),
+        x = Math.cos(a) * r,
+        z = Math.sin(a) * r - S.fd / 2;
+      trunk.push({ x, y: y0 + h * 0.2, z, sx: 0.35, sy: h * 0.4, sz: 0.35 });
+      crown.push({ x, y: y0 + h * 0.62, z, sx: h * 0.32, sy: h * 0.55, sz: h * 0.32 });
+    }
+    const box = this.geo(new THREE.BoxGeometry(1, 1, 1)),
+      cone = this.geo(new THREE.ConeGeometry(1, 1, 7)),
+      put = (g: THREE.BufferGeometry, m: THREE.Material, items: Item[]) => {
+        const im = new THREE.InstancedMesh(g, m, items.length),
+          d = new THREE.Object3D();
+        items.forEach((it, k) => {
+          d.position.set(it.x, it.y, it.z);
+          d.scale.set(it.sx ?? 1, it.sy ?? 1, it.sz ?? 1);
+          d.updateMatrix();
+          im.setMatrixAt(k, d.matrix);
+        });
+        im.castShadow = true;
+        this.grp.add(im);
+      };
+    put(box, this.mat({ color: 0x6b4f3a, roughness: 0.9 }), trunk);
+    put(cone, this.mat({ color: 0x3f6b3a, roughness: 0.85, flatShading: true }), crown);
+  }
+
+  /**
+   * #011 rain on the facade: wetting (ISO 15927-3 driving rain spread with the Blocken & Carmeliet pattern), runoff
+   * streaks from the runoff model, and puddles at the base where the water lands.
+   */
+  private rainOverlay(ctx: Ctx, o: { i: number; wd: number; ws: number }): void {
+    const S = ctx.S,
+      B = ctx.B;
+    if (!B) return;
+    const dr = drivingRain(o.ws, o.i, o.wd, S.az),
+      // share of the free-field driving rain that reaches the wall, 0…1 for the colour
+      amt = clamp(dr / Math.max(o.i * 0.9, 1), 0, 1),
+      side = windSide(o.wd, S.az),
+      W = 256,
+      H = Math.max(32, Math.round((W * S.h) / Math.max(S.w, 1))),
+      cv = document.createElement('canvas');
+    cv.width = W;
+    cv.height = H;
+    const g = cv.getContext('2d')!,
+      img = g.createImageData(W, H),
+      d = img.data;
+    for (let y = 0; y < H; y++)
+      for (let x = 0; x < W; x++) {
+        const a = wetting((x + 0.5) / W, 1 - (y + 0.5) / H, side) * amt,
+          p = (y * W + x) * 4;
+        d[p] = 40;
+        d[p + 1] = 120;
+        d[p + 2] = 215;
+        d[p + 3] = Math.round(a * 150);
+      }
+    g.putImageData(img, 0, 0);
+    // runoff: water films running down below the wettest panels
+    const kx = W / S.w,
+      ky = H / S.h;
+    g.lineCap = 'round';
+    for (const c of B.cells) {
+      if (c.out) continue;
+      const v = runoffVal(ctx, c) * (0.35 + 0.65 * amt);
+      if (v < 0.08) continue;
+      g.strokeStyle = `rgba(225,240,255,${(0.2 + 0.6 * v).toFixed(3)})`;
+      g.lineWidth = Math.max(1, c.cw * kx * 0.12);
+      g.beginPath();
+      g.moveTo(c.x * kx, (c.y - c.ch / 2) * ky);
+      g.lineTo(c.x * kx, Math.min(H, (c.y + c.ch * (0.8 + 1.6 * v)) * ky));
+      g.stroke();
+    }
+    const tex = new THREE.CanvasTexture(cv);
+    this.disposers.push(() => tex.dispose());
+    const film = new THREE.Mesh(
+      this.geo(new THREE.PlaneGeometry(S.w, S.h)),
+      new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, side: THREE.DoubleSide }),
+    );
+    this.disposers.push(() => (film.material as THREE.Material).dispose());
+    film.position.set(0, 0, Math.max(S.depth / 100, 0.05) + 0.06);
+    film.userData.noAO = true;
+    this.grp.add(film);
+    // puddles along the base, bigger under the columns that shed the most water
+    const cols = new Map<number, number>();
+    for (const c of B.cells)
+      if (!c.out) cols.set(Math.round(c.x / 2), Math.max(cols.get(Math.round(c.x / 2)) ?? 0, runoffVal(ctx, c)));
+    const pm = new THREE.MeshStandardMaterial({
+        color: 0x5a7fa6,
+        roughness: 0.05,
+        metalness: 0.2,
+        transparent: true,
+        opacity: 0.55,
+      }),
+      disc = this.geo(new THREE.CircleGeometry(1, 20));
+    this.disposers.push(() => pm.dispose());
+    cols.forEach((v, k) => {
+      const r = (0.4 + 1.6 * v) * (0.3 + 0.7 * amt);
+      if (r < 0.2) return;
+      const m = new THREE.Mesh(disc, pm);
+      m.rotation.x = -Math.PI / 2;
+      m.scale.set(r * 1.6, r, 1);
+      m.position.set(k * 2 - S.w / 2, -S.h / 2 + 0.012, 0.6 + r * 0.8);
+      m.userData.noAO = true;
+      this.grp.add(m);
+    });
+  }
+
   /**
    * v4 wind & heat studio: dark scene, the whole CFD domain (side L, m) in reach of the camera, a compass on the ground
    * and the sun path of the design day overhead. null closes it.
@@ -1283,7 +1510,7 @@ export class Viewport3D {
     else if (open) this.decorate(ctx);
     if (first) this.preset('overview', ctx.S);
     else if (!open) this.preset('oblique', ctx.S);
-    this.sc.background = new THREE.Color(open ? STUDIO_BG : skyColorHex(ctx.SUN.al));
+    this.sc.background = new THREE.Color(skyColorHex(ctx.SUN.al));
     this.render();
   }
 

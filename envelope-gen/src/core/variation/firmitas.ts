@@ -21,6 +21,13 @@ export const STRENGTH_MPA: Record<MaterialKey, number> = {
   wood: 24,
   gfrc: 10,
   bronze: 172,
+  // #010 market materials (estimates, MATERIAL_INFO)
+  acp: 100,
+  fcb: 8,
+  hpl: 60,
+  wpc: 20,
+  stone: 10,
+  ceramic: 35,
 };
 /** ETFE foil: second yield ≈ 20 MPa; creep tests run at 8–12 MPa (UCL 2024), so 20 / 1.65 ≈ 12 MPa in service. */
 export const ETFE_MPA = 20;

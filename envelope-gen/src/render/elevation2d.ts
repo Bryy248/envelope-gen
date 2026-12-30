@@ -3,11 +3,26 @@
 import { drawComponents } from './elevationComponents';
 import { clamp, R } from '../lib/math';
 import type { Ctx } from '../core/context';
-import { MATERIALS, TYPOLOGY_NAMES, FACADE_TYPE_NAMES, type NewTypology } from '../core/data/tables';
+import { FACADE_TYPE_NAMES, MATERIAL_INFO, MATERIALS, TYPOLOGY_NAMES, type NewTypology } from '../core/data/tables';
+import { materialTile } from './textures';
 import { hash, inPoly, poly } from '../core/geometry/basics';
 import { framePolys, fxPolys, type FxPoly } from '../core/geometry/typology';
 import { isFX, nFl } from '../core/physics/typology';
 import type { Cell, Pt } from '../core/types';
+import {
+  bvModuleRgb,
+  bvRowShare,
+  bvThinOpacity,
+  etfeFrit,
+  fireStopLines,
+  greenCanMax,
+  greenLeafDry,
+  greenLeafKeep,
+  origamiFolds,
+  origamiPv,
+  origamiShift,
+  slatCover,
+} from '../core/variation/look';
 import type { OverlayMode } from '../state/view';
 import {
   cellCol,
@@ -100,9 +115,13 @@ function typologyPlain(g: CanvasRenderingContext2D, ctx: Ctx, k: number): void {
       }
     });
     const bl = S.dsfBlind / 100;
+    // #009 fire-stop plates in the cavity
+    g.fillStyle = 'rgba(70,60,55,.85)';
+    fireStopLines(S).forEach((f) => g.fillRect(0, ((f * S.h) / nFl(S)) * k - 2, S.w * k, 4));
     if (bl > 0) {
       g.strokeStyle = `rgba(90,100,120,${0.12 + 0.4 * bl})`;
-      g.lineWidth = 0.7;
+      // #009 slat angle: closed slats cover more of the view
+      g.lineWidth = 0.4 + 2.2 * slatCover(S);
       const nf = nFl(S),
         fh = S.h / nf;
       for (let f = 0; f < nf; f++)
@@ -118,11 +137,17 @@ function typologyPlain(g: CanvasRenderingContext2D, ctx: Ctx, k: number): void {
   } else if (Tt === 'bipv') {
     const col = { mono: '27,42,74', thin: '43,63,102', color: '122,70,120' }[S.bvTech],
       al = { mono: 0.88, thin: 0.5, color: 0.78 }[S.bvTech];
+    const share = bvRowShare(S),
+      alpha = S.bvTech === 'thin' ? bvThinOpacity(S) : al;
     pl.forEach((o) => {
-      const [x0, y0] = o.p[0],
+      const [x0, y1] = o.p[0],
         w = o.p[1][0] - x0,
-        h = o.p[2][1] - y0;
-      g.fillStyle = `rgba(${col},${al})`;
+        h0 = o.p[2][1] - y1,
+        // #009 sawtooth rows: a gap above each module row
+        h = h0 * share,
+        y0 = y1 + h0 - h,
+        mc = bvModuleRgb(S, Math.round(y1 / Math.max(h0, 1e-6)));
+      g.fillStyle = `rgba(${mc ? mc.join(',') : col},${alpha})`;
       g.fillRect(x0 * k, y0 * k, w * k, h * k);
       g.strokeStyle = 'rgba(180,200,235,.45)';
       g.lineWidth = 0.5;
@@ -149,12 +174,17 @@ function typologyPlain(g: CanvasRenderingContext2D, ctx: Ctx, k: number): void {
     const eo = eoNow(ctx),
       eR = Math.max(0.08, eo * 0.85),
       sv = SUN.al > 0 ? [-Math.sin(SUN.az - S.az * R), Math.sin(SUN.al)] : [0, 0],
-      m = pl.length ? Math.max(1, Math.round(S.orFolds / pl[0].p.length || 1)) : 1;
+      [shx, shy] = origamiShift(S);
     pl.forEach((o) => {
       const v = o.p,
         n = v.length,
         c = o.c!,
-        inn = v.map((q) => [c[0] + (q[0] - c[0]) * eR, c[1] + (q[1] - c[1]) * eR] as Pt);
+        // #009 folds per zone and the blocking bias moving the opening away from the blocked side
+        m = Math.max(1, Math.round(origamiFolds(S, c[1]) / n || 1)),
+        rr = o.r ?? Math.hypot(v[0][0] - c[0], v[0][1] - c[1]),
+        ic: Pt = [c[0] + shx * rr, c[1] + shy * rr],
+        pv = origamiPv(S, c[0], c[1]),
+        inn = v.map((q) => [ic[0] + (q[0] - c[0]) * eR, ic[1] + (q[1] - c[1]) * eR] as Pt);
       for (let i = 0; i < n; i++) {
         const j = (i + 1) % n;
         for (let s = 0; s < m; s++) {
@@ -170,7 +200,9 @@ function typologyPlain(g: CanvasRenderingContext2D, ctx: Ctx, k: number): void {
             ml = Math.hypot(mx, my) || 1,
             sh = 0.5 + 0.5 * ((mx / ml) * sv[0] - (my / ml) * sv[1]);
           pathOf(g, k, [a0, a1, b1, b0], true);
-          g.fillStyle = `rgba(${Math.round(200 + 50 * sh)},${Math.round(205 + 45 * sh)},${Math.round(215 + 40 * sh)},.82)`;
+          g.fillStyle = pv
+            ? `rgba(${Math.round(30 + 30 * sh)},${Math.round(45 + 35 * sh)},${Math.round(80 + 40 * sh)},.9)`
+            : `rgba(${Math.round(200 + 50 * sh)},${Math.round(205 + 45 * sh)},${Math.round(215 + 40 * sh)},.82)`;
           g.fill();
           g.strokeStyle = 'rgba(60,70,90,.55)';
           g.lineWidth = 0.6;
@@ -195,12 +227,15 @@ function typologyPlain(g: CanvasRenderingContext2D, ctx: Ctx, k: number): void {
         g.stroke();
       }
     });
-    const n = Math.min(2600, Math.round(((S.w * S.h * S.grLAI * S.grCan) / 100) * 9)),
-      gr = ['#2f7d3a', '#3f9a46', '#58b05a', '#245f2c', '#7cc06a'];
+    const n = Math.min(2600, Math.round(((S.w * S.h * S.grLAI * greenCanMax(S)) / 100) * 9)),
+      gr = ['#2f7d3a', '#3f9a46', '#58b05a', '#245f2c', '#7cc06a'],
+      keep = greenLeafKeep(S);
     for (let i = 0; i < n; i++) {
       const x = hash(S.seed, i, 3, 41) * S.w,
         y = hash(S.seed, i, 5, 43) * S.h;
-      g.fillStyle = gr[i % 5];
+      // #009 canopy cover per zone and the deciduous share
+      if (!keep(y, hash(S.seed, i, 13, 97))) continue;
+      g.fillStyle = greenLeafDry(S, i) ?? gr[i % 5];
       g.globalAlpha = 0.72;
       g.beginPath();
       g.ellipse(x * k, y * k, Math.max(1.2, 0.1 * k), Math.max(0.8, 0.06 * k), hash(S.seed, i, 7, 45) * 3.14, 0, 7);
@@ -210,11 +245,12 @@ function typologyPlain(g: CanvasRenderingContext2D, ctx: Ctx, k: number): void {
   } else if (Tt === 'eggcrate') {
     const th = Math.max(0.8, (S.egThk / 1000) * k * 3);
     pl.forEach((o) => {
-      const dx = o.d! * k * 0.22,
-        dy = o.d! * k * 0.16;
+      // #009: the shadow offset reads the fin depth (it was ~1 px, so depth changes did not show)
+      const dx = o.d! * k * 0.6,
+        dy = o.d! * k * 0.45;
       pathOf(g, k, o.p);
-      g.strokeStyle = 'rgba(30,40,60,.22)';
-      g.lineWidth = th + 1;
+      g.strokeStyle = 'rgba(30,40,60,.3)';
+      g.lineWidth = th + 1 + o.d! * k * 0.25;
       g.save();
       g.translate(dx, dy);
       g.stroke();
@@ -225,7 +261,6 @@ function typologyPlain(g: CanvasRenderingContext2D, ctx: Ctx, k: number): void {
       g.stroke();
     });
   } else if (Tt === 'etfe') {
-    const fr = S.etFrit / 100;
     pl.forEach((o, ix) => {
       const x0 = o.p[0][0],
         y0 = o.p[0][1],
@@ -245,7 +280,8 @@ function typologyPlain(g: CanvasRenderingContext2D, ctx: Ctx, k: number): void {
       g.strokeStyle = 'rgba(90,105,125,.8)';
       g.lineWidth = 1.2;
       g.stroke();
-      const nd = Math.round(w * h * fr * 38);
+      // #009 frit per zone and the bottom ↔ top gradient
+      const nd = Math.round(w * h * etfeFrit(S, y0 + h / 2) * 38);
       g.fillStyle = 'rgba(255,255,255,.85)';
       for (let i = 0; i < nd; i++) {
         g.beginPath();
@@ -377,7 +413,10 @@ function drawElevationBase(cv: HTMLCanvasElement, ctx: Ctx, opt: ElevationOption
     g.clip('evenodd');
     if (kind === 'plain') {
       if (S.mat2 === 'none') {
-        g.fillStyle = MATERIALS[S.mat][4];
+        // #010: the material texture as a pattern, one tile per metre (falls back to the flat colour)
+        const pat = g.createPattern(materialTile(MATERIAL_INFO[S.mat].look.tex, MATERIALS[S.mat][4]), 'repeat');
+        if (pat) pat.setTransform(new DOMMatrix().scale(k / 128, k / 128));
+        g.fillStyle = pat ?? MATERIALS[S.mat][4];
         g.fillRect(0, 0, pw, ph);
       } else
         B.cells.forEach((c) => {

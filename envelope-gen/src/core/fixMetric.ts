@@ -81,7 +81,7 @@ export const FIX: Record<FixMetric, FixDef> = {
 };
 export const FIX_KEYS = Object.keys(FIX) as FixMetric[];
 
-const RANGE: Record<string, [number, number]> = {
+export const FIX_RANGE: Record<string, [number, number]> = {
   wwr: [10, 90],
   oh: [0, 150],
   fin: [0, 6],
@@ -194,7 +194,7 @@ export function fixMetric(ctx: Ctx, o: FixOptions): FixResult {
       const span = t < 20 ? 0.5 : 0.22,
         p: Record<string, number> = {};
       keys.forEach((k) => {
-        const [lo, hi] = RANGE[k],
+        const [lo, hi] = FIX_RANGE[k],
           c = from[k] ?? (S[k as keyof DesignParams] as number),
           cv = c != null ? c : lo,
           v = clamp(cv + (rng() * 2 - 1) * (hi - lo) * span, lo, hi);

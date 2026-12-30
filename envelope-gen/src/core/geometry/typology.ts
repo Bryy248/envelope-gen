@@ -5,6 +5,7 @@ import type { Ctx } from '../context';
 import type { NewTypology } from '../data/tables';
 import type { Build, Cell, DesignParams, Poly, Pt } from '../types';
 import { hash, inPoly, poly } from './basics';
+import { greenClimber } from '../variation/look';
 import { paramAtS } from '../variation/typology';
 import { vxOf } from '../variation/params';
 import { etSpanOf, sideDepth } from '../variation/hooks';
@@ -282,8 +283,20 @@ export function fxPolys(ctx: Ctx, T: NewTypology = ctx.S.ftype as NewTypology): 
     } else {
       const mw = S.grSys === 'mod' ? 0.6 : 0.6,
         mh = S.grSys === 'mod' ? 0.6 : 0.4;
-      for (let y = 0; y + mh <= H + 1e-6; y += mh)
-        for (let x = 0; x + mw <= W + 1e-6; x += mw) if (ok(x + mw / 2, y + mh / 2)) rect(x, y, mw, mh, 'mod');
+      for (let y = 0, j = 0; y + mh <= H + 1e-6; y += mh, j++)
+        for (let x = 0, i = 0; x + mw <= W + 1e-6; x += mw, i++) {
+          if (!ok(x + mw / 2, y + mh / 2)) continue;
+          // #009 species mix: a share of the modules becomes a climber strand on a cable
+          if (greenClimber(S, i, j))
+            out.push({
+              k: 'cable',
+              p: [
+                [x + mw / 2, y],
+                [x + mw / 2, y + mh],
+              ],
+            });
+          else rect(x, y, mw, mh, 'mod');
+        }
     }
   } else if (T === 'eggcrate') {
     B!.cells.forEach((q) => {

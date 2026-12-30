@@ -4,6 +4,8 @@ import { SlidersHorizontal } from 'lucide-react';
 import { useId } from 'react';
 import { Check, Group, NestedGroups, revealGroup, Select, Status } from '../../components/ui';
 import { FACADE_TYPE_NAMES, MOTIFS, MOTIF_KEYS } from '../../core/data/tables';
+import { mlParams, TYML } from '../../core/ml/doe';
+import { SCORE_ONLY } from '../../core/variation/look';
 import { VX_DEFAULTS, VX_SHARED, VX_TYPE, type VxDef, type VxParams } from '../../core/variation/params';
 import { MOD } from '../../core/variation/typology';
 import type { DesignParams } from '../../core/types';
@@ -26,6 +28,10 @@ export function VxSlider({ def }: { def: VxDef }) {
   const v = useVx(def.k) as number;
   const id = useId();
   const pct = ((v - def.min) / (def.max - def.min)) * 100;
+  // #009: sliders that only weigh or price the result say so, so an unchanged drawing is not a surprise
+  const note = SCORE_ONLY.has(def.k)
+    ? [def.note, 'Changes the score only. Run Optimize this type to change the facade.'].filter(Boolean).join(' ')
+    : def.note;
   return (
     <div className="field">
       <div className="field-label">
@@ -43,7 +49,7 @@ export function VxSlider({ def }: { def: VxDef }) {
         step={def.step}
         value={v}
         aria-valuetext={fmt(v, def.step) + def.unit}
-        aria-describedby={def.note ? id + '-n' : undefined}
+        aria-describedby={note ? id + '-n' : undefined}
         style={{ ['--pct' as string]: pct + '%' }}
         onPointerDown={beginEdit}
         onKeyDown={beginEdit}
@@ -51,9 +57,9 @@ export function VxSlider({ def }: { def: VxDef }) {
         onPointerUp={commitEdit}
         onKeyUp={commitEdit}
       />
-      {def.note && (
+      {note && (
         <p className="note" id={id + '-n'} style={{ margin: '2px 0 0' }}>
-          {def.note}
+          {note}
         </p>
       )}
     </div>
@@ -177,8 +183,21 @@ function VxControls({ compact = false }: { compact?: boolean }) {
   };
   const optimize = async () => {
     record();
+    const before = useDesign.getState().params;
     const out = await runJob('Optimize ' + FACADE_TYPE_NAMES[S.ftype], { kind: 'vxOptimize' });
     if (out?.message) useUi.getState().note('vx', out.message);
+    // #009: say which settings moved, so the change on the facade can be traced
+    if (out) {
+      const ch = changedSettings(before, useDesign.getState().params);
+      useUi
+        .getState()
+        .toast(
+          ch.length
+            ? `${FACADE_TYPE_NAMES[S.ftype]} optimised: ${ch.slice(0, 4).join(', ')}${ch.length > 4 ? ` and ${ch.length - 4} more` : ''}. Undo reverts it.`
+            : `${FACADE_TYPE_NAMES[S.ftype]} is already at its best settings, so nothing changed.`,
+          ch.length ? 'info' : 'warn',
+        );
+    }
   };
   // the full group exists in the manual and import layouts (restricted start paths show Quick setup only)
   const path = useUi((s) => s.path);
@@ -293,4 +312,33 @@ function VxControls({ compact = false }: { compact?: boolean }) {
       {note && <p className="note">{note}</p>}
     </>
   );
+}
+
+const fmtV = (v: number) => (Math.abs(v) >= 10 ? v.toFixed(0) : v.toFixed(2).replace(/\.?0+$/, ''));
+/** "Label a → b" for every numeric design or variation setting that differs (#009). */
+export function changedSettings(a: DesignParams, b: DesignParams): string[] {
+  const out: string[] = [];
+  const defs = new Map([...VX_SHARED, ...Object.values(VX_TYPE).flat()].map((d) => [d.k as string, d.label])),
+    names = new Map(
+      [
+        ...mlParams({ ftype: 'perf' } as DesignParams),
+        ...mlParams({ ftype: 'kin' } as DesignParams),
+        ...Object.values(TYML).flat(),
+      ].map(([k, , , l]) => [k as string, l || k]),
+    );
+  (Object.keys(b) as (keyof DesignParams)[]).forEach((k) => {
+    const x = a[k],
+      y = b[k];
+    if (typeof x === 'number' && typeof y === 'number' && Math.abs(x - y) > 1e-9)
+      out.push(`${names.get(k) ?? k} ${fmtV(x)} → ${fmtV(y)}`);
+  });
+  const va = (a.vx ?? {}) as Record<string, unknown>,
+    vb = (b.vx ?? {}) as Record<string, unknown>;
+  Object.keys(vb).forEach((k) => {
+    const x = (va[k] ?? VX_DEFAULTS[k as keyof VxParams]) as unknown,
+      y = vb[k];
+    if (typeof x === 'number' && typeof y === 'number' && Math.abs(x - y) > 1e-9)
+      out.push(`${defs.get(k) ?? k} ${fmtV(x)} → ${fmtV(y)}`);
+  });
+  return out;
 }

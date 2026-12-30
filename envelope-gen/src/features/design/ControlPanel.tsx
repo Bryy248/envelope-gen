@@ -36,7 +36,7 @@ import {
   GLAZING_KEYS,
   GOALS,
   MATERIALS,
-  MATERIAL_KEYS,
+  ALL_MATERIAL_KEYS,
   MOTIFS,
   MOTIF_KEYS,
   ORIENTATIONS,
@@ -74,6 +74,7 @@ import { ComponentsGroup } from './ComponentsGroup';
 import { PrecedentReport } from './PrecedentReport';
 import { rebuildFromPhoto } from '../../state/precedent';
 import { TypeThumb } from './TypeThumb';
+import { MaterialPicker } from './MaterialPicker';
 import { QuickVariation, VariationOptimizeGroup } from './VariationOptimize';
 import { drawMap } from '../../render/sunpath';
 
@@ -232,11 +233,13 @@ function QuickSetup() {
     useUi((s) => s.notes.qmsg) ||
     'Pick a type and a goal, then press Auto-design. Everything else is optional fine-tuning.';
   const setMsg = (t: string) => useUi.getState().note('qmsg', t);
+  // #010: Auto-design keeps the material search to the legacy seven unless asked
+  const allMat = useUi((s) => s.notes.allMat === '1');
   const auto = async () => {
     record();
     useUi.getState().note('autoDone', '1');
     setMsg('Optimizing. This takes a few seconds.');
-    const out = await runJob('Auto-design', { kind: 'optimize', useBo });
+    const out = await runJob('Auto-design', { kind: 'optimize', useBo, allMat });
     const M = useResult.getState().M;
     if (out && M)
       setMsg(
@@ -262,6 +265,7 @@ function QuickSetup() {
         ))}
       </div>
       <QuickVariation />
+      <MaterialPicker />
       <Select label="What matters most?" value={goal} options={GOALS} onChange={(v) => change({ goal: v })} />
       <Select
         label="Glass"
@@ -282,6 +286,11 @@ function QuickSetup() {
           onChange={(v) => change({ env360: v === 'all' })}
         />
       </div>
+      <Check
+        label="Let Auto-design pick from all 13 materials"
+        checked={allMat}
+        onChange={(v) => useUi.getState().note('allMat', v ? '1' : '')}
+      />
       <button
         type="button"
         className="btn primary block"
@@ -1025,7 +1034,7 @@ function MaterialGroup() {
       <Select
         label="Material"
         value={S.mat}
-        options={MATERIAL_KEYS.map((k) => [k, MATERIALS[k][0]] as const)}
+        options={ALL_MATERIAL_KEYS.map((k) => [k, MATERIALS[k][0]] as const)}
         onChange={setMaterial}
       />
       <p className="note">
@@ -1035,7 +1044,7 @@ function MaterialGroup() {
       <Select
         label="Second material (Off = single material)"
         value={S.mat2}
-        options={[['none', 'Off'] as const, ...MATERIAL_KEYS.map((k) => [k, MATERIALS[k][0]] as const)]}
+        options={[['none', 'Off'] as const, ...ALL_MATERIAL_KEYS.map((k) => [k, MATERIALS[k][0]] as const)]}
         onChange={(v) => change({ mat2: v })}
       />
       <Select

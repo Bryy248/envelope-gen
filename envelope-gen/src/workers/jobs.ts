@@ -27,14 +27,15 @@ import {
 import { packBuild, packMetrics, type PackedMetrics } from '../core/serialize';
 import { compareVariation, runOptimizeVx, type VxCompareRow } from '../core/variation/optimize';
 import { autoMixed } from '../core/variation/mixed';
+import { sweetSpots, type SweetResult } from '../core/sweetSpot';
 import type { FacadeType } from '../core/data/tables';
 import type { Build, DesignParams, ImageState, SunPos } from '../core/types';
 import { mulberry32 } from '../lib/math';
 
 export type Job =
   | { kind: 'compute' }
-  | { kind: 'optimize'; useBo: boolean }
-  | { kind: 'kinetic'; useBo: boolean }
+  | { kind: 'optimize'; useBo: boolean; allMat?: boolean }
+  | { kind: 'kinetic'; useBo: boolean; allMat?: boolean }
   | { kind: 'compareTypes'; useBo: boolean }
   | { kind: 'massShuffle' }
   | { kind: 'seedShuffle' }
@@ -54,7 +55,8 @@ export type Job =
   | { kind: 'catalog' }
   | { kind: 'vxOptimize' }
   | { kind: 'vxCompare'; other: FacadeType | null }
-  | { kind: 'mixed' };
+  | { kind: 'mixed' }
+  | { kind: 'sweetSpot' };
 
 export interface JobInput {
   S: DesignParams;
@@ -88,6 +90,8 @@ export interface JobOutput {
   compOpt?: CompOptResult;
   catalog?: CatalogEntry[];
   vxCompare?: VxCompareRow[];
+  /** #012 */
+  sweet?: SweetResult;
 }
 
 /** `data` carries live points for jobs that chart their progress (fix). */
@@ -139,9 +143,9 @@ export async function runJob(job: Job, input: JobInput, progress: Progress): Pro
     case 'compute':
       return done();
     case 'optimize':
-      return done({ message: runOptimize(ctx, { useBo: job.useBo }) });
+      return done({ message: runOptimize(ctx, { useBo: job.useBo, allMat: job.allMat }) });
     case 'kinetic':
-      return done({ message: runOptimizeKinetic(ctx, { useBo: job.useBo }) });
+      return done({ message: runOptimizeKinetic(ctx, { useBo: job.useBo, allMat: job.allMat }) });
     case 'compareTypes':
       return done({ message: compareTypes(ctx, { useBo: job.useBo }) });
     case 'vxOptimize':
@@ -174,6 +178,8 @@ export async function runJob(job: Job, input: JobInput, progress: Progress): Pro
       };
     case 'pareto':
       return { pareto: await paretoSample(ctx, job.n, o) };
+    case 'sweetSpot':
+      return { sweet: await sweetSpots(ctx, {}, o) };
     case 'sensitivity':
       return { sensitivity: await sensitivityRun(ctx, o) };
     case 'bo':

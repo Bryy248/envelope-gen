@@ -57,6 +57,13 @@ const DENSITY: Record<string, number> = {
   wood: 600,
   gfrc: 2100,
   bronze: 2700,
+  // #010 market materials
+  acp: 1380,
+  fcb: 1400,
+  hpl: 1350,
+  wpc: 1200,
+  stone: 2600,
+  ceramic: 2300,
 };
 
 /** Sub-frame, anchors, expansion gaps and dead load. Legacy `structOf`. */

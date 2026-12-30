@@ -4,7 +4,14 @@ import { ALL_CITIES } from '../../core/data/cities';
 import { zoneTypeName } from '../../core/components';
 import { nearest } from '../../core/climate/irradiance';
 import { utciBand } from '../../core/cfd/utci';
-import { FACADE_TYPE_NAMES, MATERIALS, MOTIFS, ORIENTATIONS } from '../../core/data/tables';
+import {
+  FACADE_TYPE_NAMES,
+  MATERIAL_INFO,
+  materialPriceText,
+  MATERIALS,
+  MOTIFS,
+  ORIENTATIONS,
+} from '../../core/data/tables';
 import { glazingOf } from '../../core/physics/building';
 import { ASSUMPTIONS } from '../../core/physics/ottv';
 import { GROUPS, groundTruth } from '../../core/trace';
@@ -228,6 +235,11 @@ export async function buildReport(o: ReportOptions): Promise<{ blocks: Block[]; 
       ['Climate data', S.epw ? `EPW weather file: ${S.epw.name}` : `Built-in climate, nearest station ${station}`],
       ['Facade type', ftype],
       ['Screen', `${MATERIALS[S.mat][0]} · ${MOTIFS[S.motif]?.[0] ?? S.motif} · ${(B.oavg * 100).toFixed(0)} % open`],
+      // #010: the material's market price with its source, fire class and life
+      [
+        'Material',
+        `${MATERIALS[S.mat][0]} · ${materialPriceText(S.mat)} (${MATERIAL_INFO[S.mat].src}) · fire class ${MATERIAL_INFO[S.mat].fire} · ${MATERIAL_INFO[S.mat].life} yr life`,
+      ],
       ['Glazing', `${g.n} · WWR ${S.wwr} %`],
       ['Model', M.hourly ? 'Hourly simulation (8,760 h)' : 'Instant OTTV model (SNI 6389)'],
     ],

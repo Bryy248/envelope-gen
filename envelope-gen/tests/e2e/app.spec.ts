@@ -323,7 +323,7 @@ test('turning 2D + 3D back on keeps the 3D view inside the viewport, and OTTV sh
     .toBe(true);
   await page.getByRole('button', { name: 'West shield' }).click();
   await page.getByRole('button', { name: 'Clean grid' }).click();
-  const trend = page.locator('.rail-right .trend-svg[role="img"]');
+  const trend = page.locator('.rail-right .trend-plot');
   await expect(trend).toHaveAttribute('aria-label', /OTTV over the last \d+ changes/);
   await expect(page.locator('.rail-right .trend-chg')).toContainText(/vs previous|no change/);
 });
@@ -722,7 +722,7 @@ test('the wind & heat studio opens full width with the conditions, solver status
   await enter(page);
   await page.getByRole('group', { name: 'Dimension' }).getByRole('button', { name: '3D', exact: true }).click();
   await page.getByRole('group', { name: 'Overlay' }).getByRole('button', { name: 'Wind', exact: true }).click();
-  await page.getByRole('button', { name: 'Open wind & heat studio' }).click();
+  await page.getByRole('button', { name: 'Open heat, wind & rain studio' }).click();
   await expect(page.locator('.wind-studio')).toBeVisible();
   // the 2D elevation makes room for the studio
   await expect(page.locator('.wind-studio canvas[role=img]')).toHaveCount(0);
@@ -741,7 +741,7 @@ test('the studio plan reads values under the pointer and the section asks for th
   await enter(page);
   await page.getByRole('group', { name: 'Dimension' }).getByRole('button', { name: '3D', exact: true }).click();
   await page.getByRole('group', { name: 'Overlay' }).getByRole('button', { name: 'Wind', exact: true }).click();
-  await page.getByRole('button', { name: 'Open wind & heat studio' }).click();
+  await page.getByRole('button', { name: 'Open heat, wind & rain studio' }).click();
   await expect(page.locator('.studio-hud')).toContainText(/Iterations/, { timeout: 30_000 });
   const views = page.getByRole('group', { name: 'Studio view' });
   await views.getByRole('button', { name: 'Plan' }).click();
@@ -764,7 +764,7 @@ test('the studio sun path shows the diagram and sun hours, and the view saves as
   await enter(page);
   await page.getByRole('group', { name: 'Dimension' }).getByRole('button', { name: '3D', exact: true }).click();
   await page.getByRole('group', { name: 'Overlay' }).getByRole('button', { name: 'Heat', exact: true }).click();
-  await page.getByRole('button', { name: 'Open wind & heat studio' }).click();
+  await page.getByRole('button', { name: 'Open heat, wind & rain studio' }).click();
   await page.getByRole('group', { name: 'Studio view' }).getByRole('button', { name: 'Sun path' }).click();
   await expect(page.locator('.studio-title')).toContainText('Hours of direct sun on the ground');
   await expect(page.getByRole('img', { name: /Sun path diagram for \d+ \w{3}/ })).toBeVisible();
@@ -999,4 +999,192 @@ test('analysis layers colour the facade in 2D and 3D for all eight facade types'
   await page.waitForTimeout(500);
   expect((await stats(await cv2.screenshot())).distinct).toBeGreaterThan(40);
   await page.getByRole('group', { name: 'Colour range' }).getByRole('button', { name: 'Target scale' }).click();
+});
+
+// #009: a shape slider of Variation & Optimize redraws the facade in 2D and 3D; Undo brings the drawing back
+test('variation shape sliders redraw the 2D and 3D facade for every facade type', async ({ page }) => {
+  test.setTimeout(300_000);
+  await page.setViewportSize({ width: 1500, height: 950 });
+  await enter(page);
+  await page.getByRole('group', { name: 'Dimension' }).getByRole('button', { name: '3D', exact: true }).click();
+  const cv2 = page.locator('#viewport canvas[role="img"]'),
+    cv3 = page.locator('#viewport .view3d canvas');
+  const setRange = (label: string, v: number) =>
+    page
+      .locator('#g-vx')
+      .getByLabel(label, { exact: true })
+      .evaluate((el, val) => {
+        const input = el as HTMLInputElement;
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, String(val));
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        input.dispatchEvent(new Event('pointerup', { bubbles: true }));
+      }, v);
+  const cases: [string, string, number][] = [
+    ['Perforated panel', 'Motif B share', 60],
+    ['Double skin', 'Blind slat angle', 80],
+    ['Solar BIPV', 'Sawtooth row spacing (0 = simple model)', 150],
+    ['Origami', 'Blocking bias, top facets', 100],
+    ['Green wall', 'Species mix (share of climbers)', 70],
+    ['Egg-crate', 'Fin depth, west side (0 = cell depth)', 25],
+    ['ETFE cushions', 'Fritting gradient (bottom ↔ top)', 100],
+  ];
+  for (const [t, label, v] of cases) {
+    await page.evaluate((name) => {
+      Array.from(document.querySelectorAll<HTMLButtonElement>('.type-card'))
+        .find((x) => x.textContent?.includes(name))
+        ?.click();
+    }, t);
+    await expect(page.locator('.type-card[aria-pressed="true"]').first()).toContainText(t);
+    await openGroup(page, 'g-vx');
+    await page.waitForTimeout(600);
+    const a2 = await cv2.screenshot(),
+      a3 = await cv3.screenshot();
+    await setRange(label, v);
+    await page.waitForTimeout(900);
+    const b2 = await cv2.screenshot(),
+      b3 = await cv3.screenshot();
+    expect(b2.equals(a2), `${t}: 2D redraws`).toBe(false);
+    expect(b3.equals(a3), `${t}: 3D redraws`).toBe(false);
+  }
+  // score-only sliders say so
+  await expect(
+    page.getByText('Changes the score only. Run Optimize this type to change the facade.').first(),
+  ).toBeVisible();
+  // optimise names what it changed
+  await page.locator('#g-vx').getByRole('button', { name: 'Optimize this type' }).click();
+  await expect(page.locator('.toast').last()).toContainText(/optimised: .+ → |already at its best settings/, {
+    timeout: 60_000,
+  });
+});
+
+// #010: the facade material is picked from cards in Quick setup (every start path), changes the numbers and the 3D
+// look, and the client report names its price and source
+test('quick setup offers 13 facade materials with price, fire class and a realistic look', async ({ page }) => {
+  await page.setViewportSize({ width: 1500, height: 950 });
+  await enter(page, /Quickstart/);
+  const picker = page.getByRole('group', { name: 'Facade material' });
+  await expect(picker.getByRole('radio')).toHaveCount(13);
+  await expect(picker.getByRole('radio', { name: /Anodized aluminum/ })).toBeChecked();
+  await expect(picker).toContainText('Rp 185k–260k/m² est.');
+  await expect(picker).toContainText('No 2026 price source');
+  await page.getByRole('button', { name: '3D', exact: true }).click();
+  const cv3 = page.locator('#viewport .view3d canvas');
+  await page.waitForTimeout(600);
+  const before = await cv3.screenshot(),
+    k0 = await page.locator('.rail-right .kpi-value').first().textContent();
+  await picker.getByRole('radio', { name: /Andesite stone cladding/ }).check();
+  await expect(picker.getByRole('radio', { name: /Andesite stone cladding/ })).toBeChecked();
+  await expect(picker).toContainText('Andesite stone cladding: local stone, thermal mass, lasts decades.');
+  await expect(picker).toContainText('Heavy (50–70 kg/m²); needs mechanical anchors');
+  await page.waitForTimeout(800);
+  expect((await cv3.screenshot()).equals(before), '3D shows the stone').toBe(false);
+  await expect(page.locator('.rail-right .kpi-value').first()).not.toHaveText(k0!);
+  // the client report lists the material with its price source
+  const meta = await page.evaluate(async () => {
+    const url = '/src/features/report/content.ts',
+      m = (await import(/* @vite-ignore */ url)) as {
+        buildReport: (o: { groundTruth: boolean }) => Promise<{ blocks: unknown[] }>;
+      };
+    const r = await m.buildReport({ groundTruth: false });
+    return JSON.stringify(r.blocks[0]);
+  });
+  expect(meta).toContain('Andesite stone cladding · Rp 250k–450k/m² est.');
+  expect(meta).toContain('fire class A1');
+  // undo returns to aluminium
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(picker.getByRole('radio', { name: /Anodized aluminum/ })).toBeChecked();
+  // Auto-design keeps the legacy seven unless asked
+  await expect(page.getByLabel('Let Auto-design pick from all 13 materials')).not.toBeChecked();
+});
+
+// #011: the studio's rain mode: slanted white rain over the site, wetting and runoff on the facade, the rain class
+// and angle in the title; the studio switches between heat, wind and rain and picks the wind direction
+test('heat, wind & rain studio shows wind-driven rain with its intensity and angle', async ({ page }) => {
+  await page.setViewportSize({ width: 1500, height: 950 });
+  await enter(page);
+  await page.getByRole('group', { name: 'Dimension' }).getByRole('button', { name: '3D', exact: true }).click();
+  await page.getByRole('group', { name: 'Overlay' }).getByRole('button', { name: 'Runoff', exact: true }).click();
+  await page.getByRole('button', { name: 'Open heat, wind & rain studio' }).click();
+  await expect(page.locator('.wind-studio')).toBeVisible();
+  const modes = page.getByRole('group', { name: 'Studio mode' });
+  await expect(modes.getByRole('button', { name: 'Rain' })).toHaveAttribute('aria-pressed', 'true');
+  const title = page.locator('.studio-title');
+  await expect(title).toContainText(
+    /Wind-driven rain, 15 mm\/h \(heavy, est\.\): [\d.]+ l\/m²·h on the facade, rain \d+° from vertical/,
+  );
+  await expect(page.locator('.studio-hud')).toContainText(/Iterations [\d,]+/, { timeout: 30_000 });
+  await page.waitForTimeout(1500);
+  // white streaks over the scene
+  const shot = await page.locator('#viewport .view3d canvas').screenshot();
+  const white = await page.evaluate(async (b64) => {
+    const img = new Image();
+    img.src = 'data:image/png;base64,' + b64;
+    await img.decode();
+    const c = document.createElement('canvas');
+    c.width = img.width;
+    c.height = img.height;
+    const g = c.getContext('2d')!;
+    g.drawImage(img, 0, 0);
+    const d = g.getImageData(0, 0, c.width, c.height).data;
+    let n = 0;
+    for (let i = 0; i < d.length; i += 4) if (d[i] > 225 && d[i + 1] > 225 && d[i + 2] > 225) n++;
+    return n;
+  }, shot.toString('base64'));
+  expect(white).toBeGreaterThan(200);
+  // heavier rain and a new wind direction
+  await page
+    .getByRole('group', { name: 'Rain intensity' })
+    .getByRole('button', { name: /Very heavy 30/ })
+    .click();
+  await expect(title).toContainText('Wind-driven rain, 30 mm/h (very heavy, est.)');
+  await page.getByLabel('Wind from', { exact: true }).selectOption('270');
+  await expect(title).toContainText('from 270°');
+  // back to wind: the speed map with the Lawson comfort class under the pointer
+  await modes.getByRole('button', { name: 'Wind' }).click();
+  await expect(title).toContainText('Wind speed');
+  await page.getByRole('group', { name: 'Studio view' }).getByRole('button', { name: 'Plan' }).click();
+  const plan = page.locator('.studio-slice canvas');
+  await expect(plan).toBeVisible({ timeout: 30_000 });
+  const box = (await plan.boundingBox())!;
+  await page.mouse.move(box.x + box.width * 0.15, box.y + box.height * 0.15);
+  await expect(page.locator('.studio-slice')).toContainText(/sitting|standing|strolling|walking|uncomfortable/);
+});
+
+// #012: Find sweet spots balances the six glance metrics; the OTTV trend shows a bullet and its value per change
+test('find sweet spots lists balanced designs to apply, and the OTTV trend reads back earlier values', async ({
+  page,
+}) => {
+  await enter(page);
+  const glance = page.locator('.card', { has: page.getByRole('heading', { name: 'Results at a glance' }) });
+  await glance.getByRole('button', { name: 'Find sweet spots' }).click();
+  const dlg = page.getByRole('dialog', { name: 'Sweet spots' });
+  await expect(dlg).toBeVisible({ timeout: 90_000 });
+  await expect(dlg.getByRole('row')).toHaveCount(5); // header, current, three spots
+  await expect(dlg.getByRole('rowheader', { name: 'Current' })).toBeVisible();
+  await expect(dlg).toContainText(/Tried \d+ designs of this facade type|already the most balanced/);
+  const k0 = await page.locator('.rail-right .kpi-value').first().textContent();
+  await dlg
+    .getByRole('row', { name: /Sweet spot 1/ })
+    .getByRole('button', { name: 'Apply' })
+    .click();
+  await expect(page.locator('.toast').last()).toContainText(/Sweet spot 1 applied: .+ → /);
+  await expect(page.locator('.rail-right .kpi-value').first()).not.toHaveText(k0!);
+  // the trend: bullets per change, the value under the pointer, arrow keys step through the changes
+  const plot = page.locator('.rail-right .trend-plot');
+  // the toast sits over the right rail for a few seconds
+  await expect(page.locator('.toast')).toHaveCount(0, { timeout: 10_000 });
+  await plot.scrollIntoViewIfNeeded();
+  const box = (await plot.boundingBox())!;
+  await page.mouse.move(box.x + 6, box.y + box.height / 2);
+  await expect(plot.locator('.trend-bullet').first()).toBeVisible();
+  await expect(plot.locator('.trend-tip')).toHaveText(/^Change 1 of \d+: [\d.]+ W\/m²$/);
+  await page.mouse.move(box.x + box.width - 4, box.y + box.height / 2);
+  await expect(plot.locator('.trend-tip')).toHaveText(/^Change (\d+) of \1: [\d.]+ W\/m² \([+−][\d.]+\)$/);
+  await page.mouse.move(0, 0);
+  await plot.focus();
+  await page.keyboard.press('ArrowLeft');
+  await expect(plot.locator('.trend-tip')).toContainText(/^Change \d+ of \d+/);
+  // undo returns the design
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(page.locator('.rail-right .kpi-value').first()).toHaveText(k0!);
 });
