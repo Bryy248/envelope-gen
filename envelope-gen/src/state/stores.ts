@@ -85,6 +85,9 @@ export interface JobState {
 export interface UiState {
   /** v4: the 3D Wind/Heat layer is shown as the full-width wind & heat studio */
   studio: boolean;
+  /** #008: colour range of the analysis layers (fixed target scale, or this facade's own min–max) */
+  lscale: 'target' | 'facade';
+  setLscale: (v: 'target' | 'facade') => void;
   section: Section;
   landing: boolean;
   path: StartPath | null;
@@ -140,6 +143,11 @@ export const useUi = create<UiState>((setState, get) => ({
   dxfOpen: false,
   kplay: false,
   studio: false,
+  lscale: lsGet(KEYS.lscale) === 'facade' ? 'facade' : 'target',
+  setLscale: (v) => {
+    setState({ lscale: v });
+    lsSet(KEYS.lscale, v);
+  },
   timeline: false,
   set: (p) => {
     setState(p);

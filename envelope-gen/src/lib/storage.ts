@@ -9,6 +9,7 @@ export const KEYS = {
   base: 'envgen_base',
   tour: 'envgen_tour',
   prefs: 'envgen_prefs',
+  lscale: 'envgen_lscale',
 } as const;
 
 export function lsGet(key: string): string | null {

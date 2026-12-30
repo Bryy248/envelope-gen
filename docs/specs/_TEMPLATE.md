@@ -34,6 +34,11 @@ Per fitur: kondisi sekarang, perilaku baru, dan contoh konkret (angka, nama tomb
 - Komponen yang dipakai (lihat design.md). Teks baru mengikuti aturan copy.
 - Guide `modern-web-guidance` yang dicek.
 
+## Rencana tes
+
+- **Unit/integrasi (Vitest):** ...
+- **E2E (Playwright, Chrome):** ...
+
 ## Kriteria penerimaan
 
 - [ ] ...

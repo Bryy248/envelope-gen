@@ -24,6 +24,7 @@ import { DESIGN_DAYS, MOTIFS, ORIENTATIONS } from '../../core/data/tables';
 import { kinPose } from '../../core/geometry/facade';
 import { cellAt } from '../../core/geometry/typology';
 import { GLARE_CATS, LAYERS, OK_COLOR, WORST_COLORS, WORST_INFO, type LayerKey } from '../../core/physics/layers';
+import { fieldLegend, isLayerMode, layerField, type LayerScale } from '../../render/colors';
 import { heatCol, runoffCol } from '../../core/physics/wind';
 import {
   applySelection,
@@ -58,6 +59,11 @@ const LEG: Partial<Record<OverlayMode, string>> = {
   worst: WORST_INFO,
 };
 
+const LSCALES: readonly (readonly [LayerScale, string])[] = [
+  ['target', 'Target scale'],
+  ['facade', 'This facade'],
+];
+
 function scaleOf(kind: OverlayMode, wienold = false): { stops: string[]; lo: string; hi: string } | null {
   if (kind === 'plain') return null;
   if (kind === 'glare' && wienold)
@@ -83,6 +89,7 @@ export function Viewport() {
   const selection = useUi((s) => s.selection);
   const kplay = useUi((s) => s.kplay);
   const timeline = useUi((s) => s.timeline);
+  const lscale = useUi((s) => s.lscale);
   const canUndo = useHistory((s) => s.ovUndo.length > 0);
   const canRedo = useHistory((s) => s.ovRedo.length > 0);
   const dim = viewDim(S.view),
@@ -144,8 +151,14 @@ export function Viewport() {
   const draw2d = useCallback(() => {
     if (!cv.current || !engine.B || !engine.M) return;
     engine.cpCfd = cpMap;
-    view.current = drawElevation(cv.current, engine, { width, kind, selection: new Set(selection), selRect });
-  }, [width, kind, selection, selRect, cpMap]);
+    view.current = drawElevation(cv.current, engine, {
+      width,
+      kind,
+      selection: new Set(selection),
+      selRect,
+      scale: lscale,
+    });
+  }, [width, kind, selection, selRect, cpMap, lscale]);
 
   useEffect(() => {
     if (show2d) draw2d();
@@ -159,8 +172,10 @@ export function Viewport() {
     return () => ro.disconnect();
   }, [show3d]);
   useEffect(() => {
-    if (show3d && v3.current && engine.B && engine.M) v3.current.update(engine, kind);
-  }, [show3d, kind, rev]);
+    if (!show3d || !v3.current || !engine.B || !engine.M) return;
+    v3.current.setLayerScale(lscale);
+    v3.current.update(engine, kind);
+  }, [show3d, kind, rev, lscale]);
   useEffect(
     () => () => {
       flow.current?.dispose();
@@ -233,7 +248,13 @@ export function Viewport() {
         if (engine.B && engine.B.kin) {
           kinPose(engine, engine.B, true);
           if (cv.current && view.current)
-            view.current = drawElevation(cv.current, engine, { width, kind, selection: new Set(), selRect: null });
+            view.current = drawElevation(cv.current, engine, {
+              width,
+              kind,
+              selection: new Set(),
+              selRect: null,
+              scale: useUi.getState().lscale,
+            });
           v3.current?.sunTo(engine);
         }
       }
@@ -330,7 +351,12 @@ export function Viewport() {
           : kind === 'glare' && S.dgpMode === 'wienold'
             ? 'Glare by DGP category (simplified Wienold): green < 35 % imperceptible, yellow 35–40 % perceptible, orange 40–45 % disturbing, red ≥ 45 % intolerable. A simplification, not ray-tracing.'
             : LEG[kind] || LAYERS[kind as LayerKey]?.info || '';
-  const scale = scaleOf(kind, S.dgpMode === 'wienold');
+  // #008: a layer shown on this facade's own range names that range at the ends of the colour bar
+  const ranged = isLayerMode(kind) && kind !== 'worst' && !(kind === 'glare' && S.dgpMode === 'wienold');
+  const fld = ranged && lscale === 'facade' && B ? layerField(engine, kind, 'facade') : null,
+    ends = fld ? fieldLegend(fld, 'facade') : null,
+    scale0 = scaleOf(kind, S.dgpMode === 'wienold'),
+    scale = scale0 && ends ? { ...scale0, ...ends } : scale0;
   const alt = M
     ? `Facade elevation, ${kind === 'plain' ? 'plain' : kind + ' overlay'}. OTTV ${M.ottv.toFixed(1)} W/m², sDA ${M.sDA.toFixed(0)}%, mean open ${B ? (B.oavg * 100).toFixed(0) : '–'}%.`
     : 'Facade elevation';
@@ -371,6 +397,23 @@ export function Viewport() {
       <p className="note" style={{ margin: 0 }}>
         {legend}
       </p>
+      {ranged && (
+        <div className="row" style={{ gap: 8 }}>
+          <span className="lbl">Colour range</span>
+          <PillTabs
+            small
+            label="Colour range"
+            items={LSCALES}
+            value={lscale}
+            onChange={(v) => useUi.getState().setLscale(v)}
+          />
+          {fld && (
+            <span className="note" style={{ margin: 0 }}>
+              {LAYERS[kind as LayerKey].n} on this facade: {ends!.lo} to {ends!.hi}
+            </span>
+          )}
+        </div>
+      )}
       <div className={split && !studio ? 'split' : ''}>
         {show2d && (
           <div>

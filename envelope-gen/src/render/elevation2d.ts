@@ -9,7 +9,17 @@ import { framePolys, fxPolys, type FxPoly } from '../core/geometry/typology';
 import { isFX, nFl } from '../core/physics/typology';
 import type { Cell, Pt } from '../core/types';
 import type { OverlayMode } from '../state/view';
-import { cellCol, eoNow, matCol, typologyColor, typologyValue } from './colors';
+import {
+  cellCol,
+  eoNow,
+  fieldCanvas,
+  layerField,
+  matCol,
+  typologyColor,
+  typologyValue,
+  type LayerField,
+  type LayerScale,
+} from './colors';
 import { T } from './theme';
 
 export interface ElevationView {
@@ -25,9 +35,11 @@ export interface ElevationOptions {
   kind: OverlayMode;
   selection: Set<string>;
   selRect: { x0: number; y0: number; x1: number; y1: number } | null;
+  /** #008: colour range of the analysis layers (default: the fixed target scale) */
+  scale?: LayerScale;
 }
 
-function drawKin(g: CanvasRenderingContext2D, ctx: Ctx, k: number, kind: OverlayMode): void {
+function drawKin(g: CanvasRenderingContext2D, ctx: Ctx, k: number, kind: OverlayMode, fld: LayerField | null): void {
   const S = ctx.S,
     B = ctx.B!,
     mo = S.kshape === 'motif';
@@ -52,7 +64,7 @@ function drawKin(g: CanvasRenderingContext2D, ctx: Ctx, k: number, kind: Overlay
       q.holeN.forEach((z, i) => (i ? g.lineTo(z[0] * rw, z[1] * rh) : g.moveTo(z[0] * rw, z[1] * rh)));
       g.closePath();
     }
-    g.fillStyle = kind === 'plain' ? matCol(ctx, q) : cellCol(ctx, q, kind);
+    g.fillStyle = kind === 'plain' ? matCol(ctx, q) : (fld?.css(q.x, q.y) ?? cellCol(ctx, q, kind));
     g.fill('evenodd');
     g.strokeStyle = 'rgba(20,30,50,.4)';
     g.lineWidth = 0.8;
@@ -251,7 +263,17 @@ function typologyPlain(g: CanvasRenderingContext2D, ctx: Ctx, k: number): void {
 }
 
 /** Heat / wind / runoff colouring of typology elements. Legacy `FX2DK`. */
-function typologyIndexed(g: CanvasRenderingContext2D, ctx: Ctx, k: number, kd: OverlayMode): void {
+function typologyIndexed(
+  g: CanvasRenderingContext2D,
+  ctx: Ctx,
+  k: number,
+  kd: OverlayMode,
+  fld: LayerField | null,
+): void {
+  // #008: analysis layers colour each element from the layer field at its position (heat/wind/runoff keep the
+  // element models of `typologyValue`)
+  const col = (v: number, x: number, y: number) =>
+    fld ? (fld.css(x, y) ?? typologyColor(v, kd)) : typologyColor(v, kd);
   const S = ctx.S,
     SUN = ctx.SUN,
     Tt = S.ftype,
@@ -274,7 +296,7 @@ function typologyIndexed(g: CanvasRenderingContext2D, ctx: Ctx, k: number, kd: O
           ml = Math.hypot(mx, my) || 1,
           sh = 0.5 + 0.5 * ((mx / ml) * sv[0] - (my / ml) * sv[1]);
         pathOf(g, k, [v[i], v[j], inn[j], inn[i]], true);
-        g.fillStyle = typologyColor(clamp(kd === 'heat' ? v0 * (0.55 + 0.9 * sh) : v0 + (sh - 0.5) * 0.12, 0, 1), kd);
+        g.fillStyle = col(clamp(kd === 'heat' ? v0 * (0.55 + 0.9 * sh) : v0 + (sh - 0.5) * 0.12, 0, 1), c[0], c[1]);
         g.fill();
         g.strokeStyle = 'rgba(30,40,60,.45)';
         g.lineWidth = 0.5;
@@ -283,20 +305,19 @@ function typologyIndexed(g: CanvasRenderingContext2D, ctx: Ctx, k: number, kd: O
     });
   } else
     pl.forEach((o: FxPoly) => {
-      const v = typologyValue(
-        ctx,
-        Tt,
-        { ...o, c: o.c || [(o.p[0][0] + o.p[o.p.length - 1][0]) / 2, (o.p[0][1] + o.p[o.p.length - 1][1]) / 2] },
-        kd,
-      );
+      const oc: [number, number] = o.c || [
+          (o.p[0][0] + o.p[o.p.length - 1][0]) / 2,
+          (o.p[0][1] + o.p[o.p.length - 1][1]) / 2,
+        ],
+        v = typologyValue(ctx, Tt, { ...o, c: oc }, kd);
       if (o.p.length === 2) {
         pathOf(g, k, o.p);
-        g.strokeStyle = typologyColor(v, kd);
+        g.strokeStyle = col(v, oc[0], oc[1]);
         g.lineWidth = Tt === 'eggcrate' ? Math.max(2, (S.egThk / 1000) * k * 4) : 2;
         g.stroke();
       } else {
         pathOf(g, k, o.p, true);
-        g.fillStyle = typologyColor(v, kd);
+        g.fillStyle = col(v, oc[0], oc[1]);
         g.fill();
         g.strokeStyle = 'rgba(30,40,60,.35)';
         g.lineWidth = 0.6;
@@ -310,7 +331,8 @@ function typologyIndexed(g: CanvasRenderingContext2D, ctx: Ctx, k: number, kd: O
 function drawElevationBase(cv: HTMLCanvasElement, ctx: Ctx, opt: ElevationOptions): ElevationView {
   const S = ctx.S,
     B = ctx.B!,
-    kind = opt.kind;
+    kind = opt.kind,
+    fld = layerField(ctx, kind, opt.scale);
   const W = Math.min(opt.width, 900),
     dpr = window.devicePixelRatio || 1,
     H = clamp((W * S.h) / S.w, 160, 600),
@@ -344,7 +366,7 @@ function drawElevationBase(cv: HTMLCanvasElement, ctx: Ctx, opt: ElevationOption
     wh = (fh * S.wwr) / 100;
   g.fillStyle = T.glass;
   for (let f = 0; f < nf; f++) g.fillRect(0, f * fh + (fh - wh) / 2, pw, wh);
-  if (B.kin) drawKin(g, ctx, k, kind);
+  if (B.kin) drawKin(g, ctx, k, kind, fld);
   else {
     g.beginPath();
     g.rect(0, 0, pw, ph);
@@ -362,6 +384,10 @@ function drawElevationBase(cv: HTMLCanvasElement, ctx: Ctx, opt: ElevationOption
           g.fillStyle = matCol(ctx, c);
           g.fillRect((c.x - c.cw / 2) * k - 0.5, (c.y - c.ch / 2) * k - 0.5, c.cw * k + 1, c.ch * k + 1);
         });
+    } else if (fld) {
+      // #008: the interpolated layer field, half the canvas resolution and smoothed up
+      g.imageSmoothingEnabled = true;
+      g.drawImage(fieldCanvas(fld, S, Math.ceil(pw / 2), Math.ceil(ph / 2)), 0, 0, pw, ph);
     } else
       B.cells.forEach((c) => {
         if (c.out) return;
@@ -451,7 +477,7 @@ function drawElevationBase(cv: HTMLCanvasElement, ctx: Ctx, opt: ElevationOption
     pp();
     g.clip();
     if (kind === 'plain') typologyPlain(g, ctx, k);
-    else typologyIndexed(g, ctx, k, kind);
+    else typologyIndexed(g, ctx, k, kind, fld);
     g.restore();
     g.save();
     g.setTransform(dpr, 0, 0, dpr, 0, 0);

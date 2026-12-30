@@ -15,7 +15,17 @@ import { warpPoint } from '../core/geometry/massing';
 import { bladeGeometry, outlineShape, screenGeometry } from '../core/export/formats';
 import { isFX, nFl } from '../core/physics/typology';
 import type { OverlayMode } from '../state/view';
-import { cellCol, eoNow, matCol, typologyColor, typologyValue } from './colors';
+import {
+  cellCol,
+  eoNow,
+  fieldCanvas,
+  layerField,
+  matCol,
+  safeCss,
+  typologyColor,
+  typologyValue,
+  type LayerScale,
+} from './colors';
 import { T } from './theme';
 import { hasComponents, maskCanvas, zoneParts, type FacadeComponent, type Rect } from '../core/components';
 import { computeDesign } from '../core/evaluate';
@@ -110,6 +120,15 @@ export class Viewport3D {
   readonly flow = new THREE.Group();
   private sun = new THREE.DirectionalLight(0xfff2dd, 1.2);
   private kin: { m: THREE.Mesh; q: { cur?: number } }[] | null = null;
+  /** #008: colour range of the analysis layers */
+  private lscale: LayerScale = 'target';
+
+  /** #008: switch the analysis-layer colour range and redraw. */
+  setLayerScale(s: LayerScale): void {
+    if (s === this.lscale) return;
+    this.lscale = s;
+    if (this.last) this.update(this.last.ctx, this.last.kd);
+  }
   private th = 0.5;
   private ph = 0.2;
   private rad = 30;
@@ -146,6 +165,9 @@ export class Viewport3D {
     this.sc.add(this.grp, this.flow, this.deco);
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(2048, 2048);
+    // #008: no self-shadow acne (the diagonal stripes on the screen once it carries layer colours)
+    this.sun.shadow.bias = -0.001;
+    this.sun.shadow.normalBias = 0.12;
     this.hemi = new THREE.HemisphereLight(0xcfe3ff, 0x887766, 0.55);
     this.sc.add(this.sun, this.sun.target, this.hemi);
     const c = this.r.domElement;
@@ -629,7 +651,8 @@ export class Viewport3D {
   private screen(ctx: Ctx, kd: OverlayMode): void {
     const S = ctx.S,
       B = ctx.B!,
-      grp = this.grp;
+      grp = this.grp,
+      fld = layerField(ctx, kd, this.lscale);
     if (S.ftype === 'kin' && B.kin) {
       this.kin = [];
       const kg = new THREE.Group();
@@ -638,7 +661,9 @@ export class Viewport3D {
         const m = new THREE.Mesh(
             this.geo(bladeGeometry(S, q)),
             this.mat({
-              color: new THREE.Color(kd === 'plain' ? matCol(ctx, q) : cellCol(ctx, q, kd)),
+              color: new THREE.Color(
+                safeCss(kd === 'plain' ? matCol(ctx, q) : (fld?.css(q.x, q.y) ?? cellCol(ctx, q, kd))),
+              ),
               roughness: 0.5,
               metalness: S.mat === 'alu' || S.mat === 'steel' ? 0.5 : 0.05,
               side: THREE.DoubleSide,
@@ -656,8 +681,25 @@ export class Viewport3D {
       this.kin = null;
       const geo = this.geo(screenGeometry(S, B));
       geo.translate(-S.w / 2, -S.h / 2, 0);
-      let vc = false;
-      if (kd !== 'plain' || S.mat2 !== 'none') {
+      let vc = false,
+        map: THREE.CanvasTexture | null = null;
+      if (fld) {
+        // #008: the same interpolated field as the 2D elevation, as a texture. ExtrudeGeometry's UVs are the shape
+        // coordinates in metres (y up from the base), so one repeat per facade width/height maps it 1:1.
+        const px = Math.min(1024, Math.max(64, Math.round(Math.max(S.w, S.h) * 12))),
+          cv = fieldCanvas(
+            fld,
+            S,
+            (px * S.w) / Math.max(S.w, S.h),
+            (px * S.h) / Math.max(S.w, S.h),
+            matCol(ctx, { x: 0, y: 0 }),
+          );
+        map = new THREE.CanvasTexture(cv);
+        map.repeat.set(1 / S.w, 1 / S.h);
+        map.wrapS = map.wrapT = THREE.ClampToEdgeWrapping;
+        const t = map;
+        this.disposers.push(() => t.dispose());
+      } else if (kd !== 'plain' || S.mat2 !== 'none') {
         const ps = geo.attributes.position,
           col = new Float32Array(ps.count * 3);
         for (let n = 0; n < ps.count; n++) {
@@ -669,7 +711,7 @@ export class Viewport3D {
             const cell = cellAt(B, wx, wy);
             hex = cell && !cell.out ? cellCol(ctx, cell, kd) : matCol(ctx, { x: wx, y: wy });
           }
-          const cr = this.lin(new THREE.Color(hex));
+          const cr = this.lin(new THREE.Color(safeCss(hex)));
           col[n * 3] = cr.r;
           col[n * 3 + 1] = cr.g;
           col[n * 3 + 2] = cr.b;
@@ -681,10 +723,11 @@ export class Viewport3D {
       const mesh = new THREE.Mesh(
         geo,
         this.mat({
-          color: vc ? 0xffffff : MATERIALS[S.mat][4],
+          color: vc || map ? 0xffffff : MATERIALS[S.mat][4],
           vertexColors: vc,
+          ...(map ? { map } : {}),
           roughness: 0.6,
-          metalness: !vc && (S.mat === 'alu' || S.mat === 'steel') ? 0.5 : 0.05,
+          metalness: !vc && !map && (S.mat === 'alu' || S.mat === 'steel') ? 0.5 : 0.05,
           side: THREE.DoubleSide,
         }),
       );
@@ -767,6 +810,8 @@ export class Viewport3D {
 
   /** v2 typology meshes. Legacy `fx3d`. */
   private typology(ctx: Ctx, kd3: OverlayMode): void {
+    // #008: analysis layers colour every element from the shared layer field
+    const tf = layerField(ctx, kd3, this.lscale);
     const S = ctx.S,
       B = ctx.B!,
       t = this.grp;
@@ -792,6 +837,7 @@ export class Viewport3D {
           if (ov.fold) it.sz = (it.sz ?? 1) * (1 + ov.fold / 45);
         }
       }
+      if (tf) it.col = tf.css(it.x, it.y) ?? it.col;
       if (kd3 !== 'plain' && !it.col)
         it.col = typologyColor(typologyValue(ctx, Ty, { x: it.x, y: it.y, k: it.k, sx: it.sx, sy: it.sy }, kd3), kd3);
     };
@@ -808,7 +854,8 @@ export class Viewport3D {
         d.scale.set(it.sx == null ? 1 : it.sx, it.sy == null ? 1 : it.sy, it.sz == null ? 1 : it.sz);
         d.updateMatrix();
         im.setMatrixAt(i, d.matrix);
-        if (it.col != null) im.setColorAt(i, this.lin(new THREE.Color(it.col)));
+        if (it.col != null)
+          im.setColorAt(i, this.lin(new THREE.Color(typeof it.col === 'string' ? safeCss(it.col) : it.col)));
       });
       im.instanceMatrix.needsUpdate = true;
       if (im.instanceColor) im.instanceColor.needsUpdate = true;
@@ -818,7 +865,9 @@ export class Viewport3D {
       t.add(im);
     };
     const box = this.geo(new THREE.BoxGeometry(1, 1, 1)),
-      M_ = (o: THREE.MeshStandardMaterialParameters) => this.mat(o);
+      // #008: on an analysis layer every element is matte and untextured so the data colour reads as is
+      M_ = (o: THREE.MeshStandardMaterialParameters) =>
+        this.mat(kd3 === 'plain' || o.transparent ? o : { ...o, map: null, metalness: 0, roughness: 0.85 });
     if (Ty === 'dsf') {
       const cav = S.dsfW / 100,
         v = S.dsfVent,
@@ -837,7 +886,8 @@ export class Viewport3D {
           depthWrite: false,
           side: THREE.DoubleSide,
         });
-      if (kd3 !== 'plain')
+      if (kd3 !== 'plain' && tf) glassMat.color.set(safeCss(tf.css(W / 2, H / 2) ?? '#888'));
+      else if (kd3 !== 'plain')
         glassMat.color.set(typologyColor(typologyValue(ctx, 'dsf', { x: W / 2, y: H / 2, k: 'skin' }, kd3), kd3));
       if (zoned) {
         const panes: Item[] = cavF.map((_c, f) => ({

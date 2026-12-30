@@ -900,3 +900,103 @@ test('manual control groups the panels in six sections; quick setup shows the ty
   await quick.getByRole('button', { name: 'All variation settings' }).click();
   await expect(page.locator('#g-system')).toHaveAttribute('open', '');
 });
+
+// #008: every analysis layer on every facade type shows its data colours in 2D and in 3D, as a gradient
+test('analysis layers colour the facade in 2D and 3D for all eight facade types', async ({ page }) => {
+  test.setTimeout(420_000);
+  await page.setViewportSize({ width: 1500, height: 950 });
+  await enter(page);
+  await page.getByRole('group', { name: 'Dimension' }).getByRole('button', { name: '3D', exact: true }).click();
+  await expect(page.getByLabel('2D + 3D together')).toBeChecked();
+  const cv2 = page.locator('#viewport canvas[role="img"]'),
+    cv3 = page.locator('#viewport .view3d canvas');
+  /** Mean colour, mean saturation and number of distinct (5-bit) colours of an element screenshot. */
+  const stats = async (shot: Buffer) =>
+    page.evaluate(async (b64) => {
+      const img = new Image();
+      img.src = 'data:image/png;base64,' + b64;
+      await img.decode();
+      const c = document.createElement('canvas');
+      c.width = img.width;
+      c.height = img.height;
+      const g = c.getContext('2d')!;
+      g.drawImage(img, 0, 0);
+      // centre 60 % of the frame: the facade, not the sky, ground or legend
+      const x0 = Math.round(img.width * 0.2),
+        y0 = Math.round(img.height * 0.15),
+        d = g.getImageData(x0, y0, Math.round(img.width * 0.6), Math.round(img.height * 0.55)).data,
+        seen = new Set<number>();
+      let sat = 0,
+        n = 0,
+        hx = 0,
+        hy = 0;
+      for (let i = 0; i < d.length; i += 4) {
+        const r = d[i] / 255,
+          gg = d[i + 1] / 255,
+          b = d[i + 2] / 255,
+          mx = Math.max(r, gg, b),
+          mn = Math.min(r, gg, b),
+          s = mx - mn;
+        seen.add(((d[i] >> 3) << 10) | ((d[i + 1] >> 3) << 5) | (d[i + 2] >> 3));
+        if (s < 0.12) continue;
+        // hue as a unit vector, so red near 0° and 360° averages correctly
+        const h = mx === r ? ((gg - b) / s + 6) % 6 : mx === gg ? (b - r) / s + 2 : (r - gg) / s + 4;
+        hx += Math.cos((h * Math.PI) / 3);
+        hy += Math.sin((h * Math.PI) / 3);
+        sat += s;
+        n++;
+      }
+      return {
+        colourful: n / (d.length / 4),
+        sat: n ? sat / n : 0,
+        hue: (Math.atan2(hy, hx) * 180) / Math.PI,
+        distinct: seen.size,
+      };
+    }, shot.toString('base64'));
+  const types = [
+    'Perforated panel',
+    'Kinetic louvers',
+    'Double skin',
+    'Solar BIPV',
+    'Origami',
+    'Green wall',
+    'Egg-crate',
+    'ETFE cushions',
+  ];
+  const layers = ['Daylight', 'Glare', 'Sky view', 'Sun hours', 'Surface temp', 'Wind load', 'Carbon', 'Worst issue'];
+  for (const t of types) {
+    await page.evaluate((name) => {
+      Array.from(document.querySelectorAll<HTMLButtonElement>('.type-card'))
+        .find((x) => x.textContent?.includes(name))
+        ?.click();
+    }, t);
+    await expect(page.locator('.type-card[aria-pressed="true"]').first()).toContainText(t);
+    for (const l of layers) {
+      await page.getByRole('button', { name: l, exact: true }).click();
+      await page.waitForTimeout(500);
+      const a = await stats(await cv2.screenshot()),
+        b = await stats(await cv3.screenshot());
+      const msg = `${t} · ${l}`;
+      // the worst-issue map may be all grey when every panel is in range
+      if (l === 'Worst issue') continue;
+      expect(a.colourful, msg + ' 2D coloured').toBeGreaterThan(0.2);
+      expect(b.colourful, msg + ' 3D coloured').toBeGreaterThan(0.1);
+      // the diverging wind-load palette has no meaningful mean hue
+      if (l === 'Wind load') continue;
+      const dh = Math.abs(((a.hue - b.hue + 540) % 360) - 180);
+      expect(dh, msg + ' 2D and 3D share the hue').toBeLessThan(45);
+    }
+  }
+  // this facade's own range: the legend names it and the 2D map becomes a gradient
+  await page.evaluate(() => {
+    Array.from(document.querySelectorAll<HTMLButtonElement>('.type-card'))
+      .find((x) => x.textContent?.includes('Perforated'))
+      ?.click();
+  });
+  await page.getByRole('button', { name: 'Sky view', exact: true }).click();
+  await page.getByRole('group', { name: 'Colour range' }).getByRole('button', { name: 'This facade' }).click();
+  await expect(page.getByText(/Sky view on this facade: \d+ % to \d+ %/)).toBeVisible();
+  await page.waitForTimeout(500);
+  expect((await stats(await cv2.screenshot())).distinct).toBeGreaterThan(40);
+  await page.getByRole('group', { name: 'Colour range' }).getByRole('button', { name: 'Target scale' }).click();
+});
