@@ -3,7 +3,7 @@
 Dokumen hidup. Isinya alur aplikasi **sekarang**, dari layar pembuka sampai ekspor. Setiap bagian menyebut spec
 asalnya ([daftar spec](specs/README.md)). Detail teknis ada di [tech.md](tech.md), tampilan di [design.md](design.md).
 
-Terakhir diperbarui: 29 Des 2026 (sampai spec #007).
+Terakhir diperbarui: 30 Des 2026 (sampai spec #012).
 
 ## Peta besar
 
@@ -34,7 +34,7 @@ Sumber: #001 (jalur awal, tur), #004 §0 (lokasi dulu), #002 (palet landing).
 
 | Jalur | Membuka | Mode | Catatan |
 | --- | --- | --- | --- |
-| Quickstart | Design | Simple | Pilih preset/tipe, lalu Auto-design ke tujuan |
+| Quickstart | Design | Simple | Pilih preset/tipe dan material, lalu Auto-design ke tujuan |
 | Manual control | Design | Advanced | Sidebar 6 section (lihat 2.2) |
 | Precedent input | Design | (tetap) | Pilih foto → fasad dibangun ulang dari foto (#003 §1) |
 | Compare presets | Compare | (tetap) | Menjalankan job `compareAll`: auto-design 8 tipe lalu diurutkan |
@@ -46,10 +46,21 @@ Sumber: #001 (jalur awal, tur), #004 §0 (lokasi dulu), #002 (palet landing).
 
 ## 2. Design
 
-Sumber: #001 (inventaris Design), #003, #005, #006.
+Sumber: #001 (inventaris Design), #003, #005, #006, #008–#012.
 
 Tata letak tiga kolom: **panel kontrol** (kiri) · **viewport + panel pendukung** (tengah) · **rail hasil** (kanan:
 OTTV + tren, Glance, site plan, KPI lain).
+
+Rail hasil (#012):
+
+- **Tren OTTV:** diarahkan, diklik (pin), atau difokus, grafik menampilkan satu titik per perubahan. Titik terdekat
+  menampilkan nilainya, mis. "Change 3 of 6: 41.2 W/m² (−1.3)"; panah kiri/kanan berpindah titik.
+- **Results at a glance → Find sweet spots** (tombol utama):
+  - mencoba ±600 desain tipe fasad yang sama (parameter tipe, kaca, material);
+  - tiap metrik dinormalisasi terhadap rentang yang ditemukan, lalu dicari desain dengan metrik terburuk paling kecil;
+  - dialog menampilkan desain saat ini dan 3 sweet spot: nilai, ▲▼, kolom Worst, kalimat ringkas, dan **Apply**
+    (toast + Undo);
+  - bila desain saat ini sudah terbaik: "already the most balanced".
 
 ### 2.1 Siklus kerja
 
@@ -64,8 +75,9 @@ OTTV + tren, Glance, site plan, KPI lain).
 
 - **Simple / Advanced** (header): Simple menyembunyikan grup ahli; fitur tidak dikunci.
 - **Jalur Manual** memakai 6 section (#006, "Sidebar mode Manual"):
-  1. Quick setup & presets: tipe fasad, **Variation & Optimize ringkas untuk tipe yang dipilih**, goal, kaca, scope,
-     Auto-design, Compare all 8 types, presets.
+  1. Quick setup & presets: tipe fasad, **Variation & Optimize ringkas untuk tipe yang dipilih**, **Facade material**
+     (13 kartu, #010), goal, kaca, scope, opsi "Let Auto-design pick from all 13 materials" (bawaan mati), Auto-design,
+     Compare all 8 types, presets.
   2. Site, climate & context: lokasi dan iklim, angin, blok konteks/OSM.
   3. Massing & envelope: model dasar dan dimensi (outline, IFC/OBJ, arah, ukuran, WWR, kedalaman lantai), parametric
      massing, envelope & sub-frame.
@@ -74,18 +86,42 @@ OTTV + tren, Glance, site plan, KPI lain).
   5. Pattern, panel & material: motif & modul, variasi & transformasi panel, material.
   6. Simulation, comfort & optimization (Advanced saja): kenyamanan, model performa detail & ekonomi, optimasi global.
 - **Jalur lain** memakai daftar grup datar lama (tanpa section).
-- **Variation & Optimize** (#006): zona per pita lantai mengikuti paparan matahari dan angin. Semua slider netral secara
-  bawaan; begitu digeser, `S.vx` dibuat dan angka per zona muncul (Performance → kartu zona). Tombol: Optimize this
-  type, Mixed facade by zone, Remove mixed zones, Turn variation off.
+- **Facade material** (#010):
+  - kartu pilihan berisi swatch tekstur, harga Rp/m² est. dengan sumber (atau "No 2026 price source"), kelas api,
+    umur, dan tanda "Not typical for …" bila tidak lazim untuk tipe fasad itu;
+  - di bawahnya satu kalimat alasan dan peringatan untuk material terpilih;
+  - Quick setup ada di semua jalur; grup Material (section 5) tetap untuk material kedua/split.
+- **Variation & Optimize** (#006, #009):
+  - zona per pita lantai mengikuti paparan matahari dan angin;
+  - semua slider netral secara bawaan; begitu digeser, `S.vx` dibuat dan angka per zona muncul (Performance → kartu
+    zona);
+  - slider bentuk langsung mengubah preview 2D dan 3D;
+  - slider yang hanya mengubah skor diberi keterangan "Changes the score only. Run Optimize this type to change the
+    facade.";
+  - tombol: Optimize this type (toast menyebut setelan yang berubah), Mixed facade by zone, Remove mixed zones, Turn
+    variation off.
 
 ### 2.3 Viewport
 
 - 2D / 3D, mode Elevation, Heat, Wind, Runoff, dan layer overlay (Daylight, Glare, Sky view, Sun hours, Surface temp,
   Wind load, Carbon, Worst issue). Layer punya target min/max yang bisa diubah (`envgen_xt`); metrik yang gagal bisa
   dibuka ke Fix metric.
+- Layer overlay (#008):
+  - digambar sebagai gradasi halus, dengan nilai diinterpolasi antar panel;
+  - 3D menampilkan warna yang sama dengan 2D untuk ke-8 tipe fasad;
+  - **Colour range: Target scale | This facade**: Target = skala tetap per layer (bawaan); This facade = min–max fasad
+    ini, ditulis di samping tombol ("Sky view on this facade: 55 % to 91 %");
+  - Worst issue tetap per kategori, dengan intensitas mengikuti seberapa jauh di luar target.
 - Klik panel di Elevation untuk transformasi per panel; brush dengan undo/redo.
-- **Wind studio** (#005): tampilan penuh angin dan panas (bidang, partikel, garis arus 3D, potongan, sun path), slider
-  tanggal dan jam, angin mengikuti bulan desain.
+- **Studio heat, wind & rain** (#005, #011), tombol "Open heat, wind & rain studio" dari 3D Heat, Wind, atau Runoff:
+  - tampilan penuh: bidang data dengan kontur, partikel, garis arus 3D, potongan, sun path;
+  - slider tanggal dan jam; angin mengikuti bulan desain;
+  - lingkungan: langit dari matahari, rumput, paving, pohon; kamera Overview dekat bangunan;
+  - **Studio mode: Heat · Wind · Rain**, dan **Wind from** (8 arah, menyetel angin manual);
+  - pembacaan nilai di tab Plan menyebut kelas kenyamanan Lawson;
+  - **Rain** (memakai solver angin): pilihan Light 2 / Moderate 7 / Heavy 15 (bawaan) / Very heavy 30 mm/h; garis hujan
+    putih miring mengikuti angin; lapisan basah dan limpasan di fasad; genangan di kaki bangunan; judul menyebut curah
+    hujan pada fasad (l/m²·h, ISO 15927-3) dan sudut hujan; reduced motion = satu frame diam.
 - **Render** (#007, menggantikan "Realistic materials" dari #006): tombol `Render: <preset>` di bilah viewport saat 3D
   tampil membuka popover berisi:
   - preset Off · Fast · Balanced · High (bawaan Off; mengubah satu centang menjadikannya Custom);
@@ -93,7 +129,7 @@ OTTV + tren, Glance, site plan, KPI lain).
   - 10 efek: environment lighting, tone mapping ACES, soft shadows, ambient occlusion, bloom, fog, surface detail,
     daun dan foil tembus cahaya, motion blur, ground reflection.
 
-  Efek hanya berlaku di mode Elevation di luar Wind studio; layer data tetap memakai warnanya. Saat kamera digerakkan,
+  Efek hanya berlaku di mode Elevation di luar studio heat, wind & rain; layer data tetap memakai warnanya. Saat kamera digerakkan,
   AO dan pantulan dimatikan sementara, lalu satu frame penuh digambar setelah kamera berhenti. Jendela menyala saat
   matahari di bawah sekitar 6°. Pilihan disimpan per browser.
 
@@ -113,7 +149,8 @@ Sumber: #001, #003 §2 dan §5, #004 §6, #006.
 - **Fix metric** (#003 §2): klik metrik yang gagal → dialog mencari parameter sampai lolos tanpa mengganti tipe fasad,
   dengan grafik per ronde, batas ronde, dan opsi "jangan membuat metrik lain gagal".
 - Kartu laporan klien (PDF/PNG) ada di atas halaman. Gambar 3D di laporan memakai preset render High tanpa motion blur,
-  dengan mood environment yang dipilih user (#007).
+  dengan mood environment yang dipilih user (#007). Ringkasan laporan memuat baris Material: harga dan sumbernya,
+  kelas api, umur (#010).
 
 ## 4. Insights
 

@@ -3,7 +3,7 @@
 Dokumen hidup. Isinya design system yang **dipakai sekarang** di kode. Dasar awalnya spec #002 (desain visual dan
 aturan copy); keputusan dan perubahan sesudahnya sudah digabung ke sini. Daftar spec: [specs/README.md](specs/README.md).
 
-Terakhir diperbarui: 29 Des 2026 (sampai spec #007).
+Terakhir diperbarui: 30 Des 2026 (sampai spec #012).
 
 Sumber kebenaran di kode: `envelope-gen/src/styles/tokens.css` (token), `app.css` (komponen), `landing.css`
 (onboarding), `src/components/ui.tsx` (komponen React bersama), `src/render/theme.ts` (warna canvas/Three.js).
@@ -89,7 +89,8 @@ Tanpa `box-shadow` dan tanpa `backdrop-filter`. Lebar minimum yang didukung: des
 | `Stepper` | Semua input angka. Pill 40 px di `--bg-raised`, tombol − / + bulat 32 px, angka 15 px tabular di tengah, satuan muted di dalam pill. Input teks dengan role `spinbutton` (titik desimal di semua locale), ↑/↓ menambah satu step, nilai di-clamp saat blur. Tombol − / + tidak masuk urutan Tab. Jangan memakai `<input type="number">` mentah |
 | `Select`, `Check` | Select berbentuk pill dengan panah; checkbox dengan label yang bisa diklik |
 | `Section`, `Group` | Accordion `<details>` native, **tidak eksklusif** (tanpa atribut `name`). `Section` = judul utama tanpa ikon/emoji, penanda chevron CSS di depan judul. `Group` di dalam `Section` menjadi sub-grup (latar `--bg-card`, garis 1 px `--line`, tanpa ikon). Animasi `::details-content` hanya di `prefers-reduced-motion: no-preference`. Buka grup dari kode dengan `revealGroup(id)` |
-| `Dialog` | `<dialog>` native, modal, kartu di tengah dengan `--backdrop` |
+| `Dialog` | `<dialog>` native, modal, kartu di tengah dengan `--backdrop`. Lebar 720 px; dialog berisi tabel lebar (Sweet spots) 900 px lewat `dialog.dlg:has(.sweet)` (#012) |
+| Kartu pilihan | Pilihan berupa kartu = `<label>` berisi radio langsung (guide `card`), misalnya `MaterialPicker` (#010). Radio transparan menutupi kartu; seleksi = border 2 px transparan yang berganti `--blue` lewat `:has(> :checked)` plus tanda ✓, fokus = outline 2 px. Jangan mengubah padding/border-width saat terpilih |
 | Popover panel | `popover="auto"` + `popovertarget` (light dismiss, Escape). Ditempel ke tombolnya dengan `position-area` di dalam `@supports (position-area: block-end)`; browser tanpa anchor positioning memakai posisi tengah bawaan. Tanpa `role="menu"` dan `aria-haspopup`. Contoh: menu Render (`.render-panel`, lebar 320 px, `--bg-card`, garis `--line`, radius 16) (#007) |
 | Toast | Pil di bawah tengah, `--bg-raised`, hilang setelah ±5 detik; maksimal 3 sekaligus |
 | `Note` | Keterangan kecil muted di bawah kontrol |
@@ -107,17 +108,34 @@ Tombol: tinggi 40 px (`.btn`), `.btn small` 30 px, `.btn primary` latar `--blue`
 - Setiap canvas punya `role="img"` dan `aria-label` yang merangkum angka utamanya.
 - Overlay viewport: legenda pil dengan nilai minimum dan maksimum; pilihan overlay berupa tab pil yang bisa digulir.
 - Untuk grafik baru, pakai skill `dataviz` (pemilihan bentuk, validasi palet).
+- Tren OTTV (#012): saat diarahkan, diklik, atau difokus, garis 2 px menampilkan bullet per titik (2,5 px, isi
+  `--bg-card` + stroke `--blue`; terpilih 4 px isi `--blue`). Tooltip gelap (`--text` di atas `--bg-card`) memakai
+  teks "Change n of m: v W/m² (±d)" dan tetap di dalam rail di kedua ujung. Hit area = pita vertikal per titik.
+- Layer analisis (#008): warna diinterpolasi antar pusat panel (gradasi). Palet sequential tiap layer tetap; Wind load
+  diverging dengan titik tengah netral di 0 (juga pada skala This facade). Legenda menulis ujung skala dalam satuan
+  layer.
+- Bidang data studio (#011): garis kontur 8 tingkat (warna × 0,72), bidang 72–88 % opak. Hujan = garis putih
+  semi-transparan (opacity 0,55). Judul studio di atas pelat `rgb(14 20 27 / 0.72)` karena langitnya terang.
 
 ## Preview 3D (#007)
 
 - Mode Elevation 3D bisa dirender mendekati foto lewat preset Off / Fast / Balanced / High. Layer data (Heat, Wind,
-  Runoff, layer analisis) dan Wind studio **tidak pernah** diberi tone mapping, bloom, fog, atau environment, karena
+  Runoff, layer analisis) dan studio heat, wind & rain **tidak pernah** diberi tone mapping, bloom, fog, atau environment, karena
   warnanya adalah data.
 - Dengan tone mapping aktif, warna material yang ditulis sebagai hex sRGB dikonversi ke linear lalu dikembalikan
   dengan pass gamma, sehingga warna material desain tetap terbaca.
 - Exposure per mood: langit 0,38, overcast 0,62, studio 0,55, golden 0,6. Saat environment aktif, matahari langsung
   ×2,2 dan hemisphere 0,15 supaya bayangan tetap tegas.
 - Satu checkbox per efek; setiap baris punya target klik setinggi 44 px.
+- Material (#010):
+  - tiap material punya tile warna prosedural 128² (brushed, smooth, grain, stone, clay, concrete, glaze) yang
+    rata-rata warnanya tetap warna material;
+  - 3D: 1 tile per meter, roughness/metalness dari `MATERIAL_INFO.look`;
+  - 2D: pola yang sama.
+- Mode layer: elemen typology matte dan tanpa tekstur, supaya warna data terbaca apa adanya (#008).
+- Bayangan matahari memakai `bias −0.001` dan `normalBias 0.12` (tanpa garis acne) (#008).
+- Studio (#011): tetap tanpa efek render #007 (`RENDER_OFF`). Lingkungannya langit dari matahari, rumput, paving, dan
+  pohon low-poly.
 
 ## Aturan copy
 
@@ -137,5 +155,8 @@ Berlaku untuk semua teks UI, toast, dokumentasi, dan spec. Dari #002 dan skill n
 - Kontras teks lolos WCAG AA 4,5:1; merah teks kecil memakai `--red-text`.
 - Status tidak pernah hanya warna: selalu ada label atau tanda.
 - Semua kontrol bisa dipakai dengan keyboard; fokus = cincin 2 px `--blue` berjarak 2 px (`:focus-visible`).
-- Animasi (intro, kinetic sehari, tur, accordion) berhenti bila `prefers-reduced-motion` aktif.
+- Animasi (intro, kinetic sehari, tur, accordion, hujan studio) berhenti bila `prefers-reduced-motion` aktif; hujan
+  menjadi satu frame diam (#011).
+- Grafik tren OTTV bisa difokus dan dibaca dengan panah kiri/kanan; nilai diumumkan lewat live region (#012).
+- Tanda ▲▼ di tabel Sweet spots disertai teks sr-only "better"/"worse" (#012).
 - Heat map biru → merah tidak ramah buta warna; legenda selalu menampilkan angka.
