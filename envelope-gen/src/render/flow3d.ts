@@ -85,14 +85,18 @@ export class FlowLayer {
     this.tex = new THREE.CanvasTexture(this.texCv);
     this.tex.minFilter = THREE.LinearFilter;
     this.tex.generateMipmaps = false;
+    // #015: opaque, so the colours match the legend whatever lies under the plane (solid cells are cut by alphaTest).
+    // An opaque plane must write depth, or the ground drawn after it covers it; the offset pushes its depth back a
+    // little so the streamlines and particles drawn at the same height stay on top of it.
     this.planMesh = new THREE.Mesh(
       new THREE.PlaneGeometry(1, 1),
       new THREE.MeshBasicMaterial({
         map: this.tex,
-        transparent: true,
-        opacity: 0.85,
+        alphaTest: 0.5,
         side: THREE.DoubleSide,
-        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: 2,
+        polygonOffsetUnits: 2,
       }),
     );
     this.planMesh.rotation.x = -Math.PI / 2;
@@ -121,7 +125,7 @@ export class FlowLayer {
     this.trails.frustumCulled = false;
     this.streams = new THREE.LineSegments(
       new THREE.BufferGeometry(),
-      new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.9, depthWrite: false }),
+      new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.6, depthWrite: false }),
     );
     this.streams.frustumCulled = false;
     this.streams3d = new THREE.LineSegments(
@@ -136,7 +140,7 @@ export class FlowLayer {
     this.arrows.frustumCulled = false;
     this.rainLines = new THREE.LineSegments(
       new THREE.BufferGeometry(),
-      new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.55, depthWrite: false }),
+      new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.9, depthWrite: false }),
     );
     this.rainLines.frustumCulled = false;
     this.rainLines.visible = false;
@@ -161,7 +165,6 @@ export class FlowLayer {
     this.planMesh.scale.set(L, L, 1);
     this.planMesh.position.set(plan.x0 + L / 2, plan.z + 0.02, plan.y0 + L / 2);
     this.planMesh.visible = true;
-    (this.planMesh.material as THREE.MeshBasicMaterial).opacity = opt.streams ? 0.72 : 0.88;
     if (section) {
       this.paint(this.secCv, section, opt, true);
       this.secTex.needsUpdate = true;
@@ -229,27 +232,64 @@ export class FlowLayer {
   }
 
   private paint(cv: HTMLCanvasElement, s: CfdSlice, opt: FlowOptions, flip: boolean): void {
-    const { w, h } = s;
-    if (cv.width !== w || cv.height !== h) {
-      cv.width = w;
-      cv.height = h;
+    const { w, h } = s,
+      // #015: draw at up to 4× the solver grid (max 512 px) with bilinear values, so colours and contours stay smooth
+      // close to the camera instead of showing the 128² cells
+      k = Math.max(1, Math.min(4, Math.floor(512 / Math.max(w, h)))),
+      W = w * k,
+      H = h * k;
+    if (cv.width !== W || cv.height !== H) {
+      cv.width = W;
+      cv.height = H;
     }
     const c = cv.getContext('2d')!,
-      img = c.createImageData(w, h),
+      img = c.createImageData(W, H),
       d = img.data,
       lut = lutFor(opt.field, opt.cvd),
       vals = this.values(s, opt.field),
       { lo, hi } = this.range,
-      sc = 255 / Math.max(hi - lo, 1e-9);
-    for (let b = 0; b < h; b++) {
-      let p = (flip ? h - 1 - b : b) * w * 4,
-        o = b * w;
-      for (let a = 0; a < w; a++, o++, p += 4) {
-        if (s.solid[o]) {
+      sc = 255 / Math.max(hi - lo, 1e-9),
+      fine = new Float32Array(W * H),
+      open = new Uint8Array(W * H);
+    // bilinear over the open neighbours (solid cells do not bleed their values into the air)
+    for (let B = 0; B < H; B++) {
+      const gy = Math.min(Math.max((B + 0.5) / k - 0.5, 0), h - 1),
+        j = Math.min(Math.floor(gy), h - 2),
+        fy = gy - j;
+      for (let A = 0; A < W; A++) {
+        const gx = Math.min(Math.max((A + 0.5) / k - 0.5, 0), w - 1),
+          i = Math.min(Math.floor(gx), w - 2),
+          fx = gx - i,
+          o = Math.floor((B / H) * h) * w + Math.floor((A / W) * w),
+          q = B * W + A;
+        if (s.solid[o]) continue;
+        open[q] = 1;
+        let sum = 0,
+          wt = 0;
+        for (const [di, dj, f] of [
+          [0, 0, (1 - fx) * (1 - fy)],
+          [1, 0, fx * (1 - fy)],
+          [0, 1, (1 - fx) * fy],
+          [1, 1, fx * fy],
+        ] as const) {
+          const c0 = (j + dj) * w + i + di;
+          if (!s.solid[c0] && f > 0) {
+            sum += vals[c0] * f;
+            wt += f;
+          }
+        }
+        fine[q] = wt > 0 ? sum / wt : vals[o];
+      }
+    }
+    for (let B = 0; B < H; B++) {
+      let p = (flip ? H - 1 - B : B) * W * 4,
+        q = B * W;
+      for (let A = 0; A < W; A++, q++, p += 4) {
+        if (!open[q]) {
           d[p + 3] = 0;
           continue;
         }
-        let t = (vals[o] - lo) * sc;
+        let t = (fine[q] - lo) * sc;
         t = (t < 0 ? 0 : t > 255 ? 255 : t | 0) * 3;
         d[p] = lut[t];
         d[p + 1] = lut[t + 1];
@@ -257,16 +297,16 @@ export class FlowLayer {
         d[p + 3] = 255;
       }
     }
-    // #011 contour lines: darken the cells where the value crosses one of 8 equal steps
-    for (let b = 1; b < h; b++)
-      for (let a = 1; a < w; a++) {
-        const o = b * w + a;
-        if (s.solid[o] || s.solid[o - 1] || s.solid[o - w]) continue;
-        const l0 = Math.floor((vals[o] - lo) * sc * (8 / 255)),
-          l1 = Math.floor((vals[o - 1] - lo) * sc * (8 / 255)),
-          l2 = Math.floor((vals[o - w] - lo) * sc * (8 / 255));
+    // #011 contour lines: darken where the value crosses one of 8 equal steps (on the fine grid: thin and smooth)
+    for (let B = 1; B < H; B++)
+      for (let A = 1; A < W; A++) {
+        const q = B * W + A;
+        if (!open[q] || !open[q - 1] || !open[q - W]) continue;
+        const l0 = Math.floor((fine[q] - lo) * sc * (8 / 255)),
+          l1 = Math.floor((fine[q - 1] - lo) * sc * (8 / 255)),
+          l2 = Math.floor((fine[q - W] - lo) * sc * (8 / 255));
         if (l0 !== l1 || l0 !== l2) {
-          const p = ((flip ? h - 1 - b : b) * w + a) * 4;
+          const p = ((flip ? H - 1 - B : B) * W + A) * 4;
           d[p] *= 0.72;
           d[p + 1] *= 0.72;
           d[p + 2] *= 0.72;

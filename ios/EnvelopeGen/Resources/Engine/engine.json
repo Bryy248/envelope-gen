@@ -1,6 +1,6 @@
 {
-  "version": "e288be2c373c",
-  "hash": "e288be2c373c045ad0160dc0997ccf51fd2ba71eb22caa3036e2080e9acc88cd",
+  "version": "981a03445eb9",
+  "hash": "981a03445eb997a9e1535d45efddbe65417c66cbc2a0a97d8f1a84cf5247b5ce",
   "files": [
     "src/bridge/host.ts",
     "src/bridge/protocol.ts",

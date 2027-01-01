@@ -102,6 +102,7 @@ export function Viewport() {
   const kplay = useUi((s) => s.kplay);
   const timeline = useUi((s) => s.timeline);
   const lscale = useUi((s) => s.lscale);
+  const studioBg = useUi((s) => s.studioBg);
   const canUndo = useHistory((s) => s.ovUndo.length > 0);
   const canRedo = useHistory((s) => s.ovRedo.length > 0);
   const dim = viewDim(S.view),
@@ -247,6 +248,11 @@ export function Viewport() {
     });
     setFlowRange({ ...flow.current.range });
   }, [cfdLayer, cfd.frame, cfdField, cfd.cvd, cfd.particles, cfd.streams, cfd.arrows, S.wd, S.az]);
+
+  // #015 studio background: dark (as before #011) or the #011 site
+  useEffect(() => {
+    v3.current?.setStudioBackground(studioBg);
+  }, [studioBg, show3d, studio]);
 
   // #011 rain mode: drops over the site, wetting and runoff on the facade, puddles at the base
   const rainOn = studio && kind === 'runoff',
@@ -565,6 +571,16 @@ export function Viewport() {
                         ]
                   }
                   onChange={(v) => change({ wauto: false, wd: +v })}
+                />
+                <PillTabs
+                  small
+                  label="Background"
+                  items={[
+                    ['studio', 'Studio'],
+                    ['site', 'Site'],
+                  ]}
+                  value={studioBg}
+                  onChange={(v) => useUi.getState().setStudioBg(v)}
                 />
                 {rainOn && (
                   <PillTabs

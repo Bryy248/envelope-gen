@@ -118,6 +118,10 @@ function warpGeom(S: Ctx['S'], geo: THREE.BufferGeometry): THREE.BufferGeometry 
   return geo;
 }
 
+/** #015: the studio's dark background and ground (as before #011), under the coloured CFD plane */
+const STUDIO_BG = 0x0e141b,
+  STUDIO_GROUND = 0x1c2630;
+
 const skyColorHex = (al: number): number => {
   if (al <= 0) return 0x0b1220;
   if (al < 0.12) return 0xd98a4e;
@@ -148,6 +152,8 @@ export class Viewport3D {
   private rad = 30;
   /** v4 studio: side of the CFD domain (m), or 0 when the studio is closed */
   private studioL = 0;
+  /** #015: studio background: dark (as before #011) or the #011 site with sky, grass and trees */
+  private studioBg: 'studio' | 'site' = 'studio';
   private maxRad = 120;
   /** v4 studio decoration (compass, sun path, sun) in ground coordinates, follows the flow group */
   private deco = new THREE.Group();
@@ -566,13 +572,17 @@ export class Viewport3D {
         add(new THREE.BoxGeometry(w, h, 15), { color: 0xaab2bd, roughness: 0.9 }, x, -S.h / 2 + h / 2, d + 7.5, true);
     });
     add(new THREE.BoxGeometry(S.w, S.h, S.fd), { color: 0xbab4a6 }, 0, 0, -0.6 - S.fd / 2);
-    // studio (#011): grass to the far clip, paving round the building, trees beyond the analysis area
-    const gs = this.studioL ? Math.max(260, this.studioL * 6) : 260,
+    // studio: a dark ground the size of the far clip (#015), or the #011 site with grass, paving and trees
+    const site = this.studioL > 0 && this.studioBg === 'site',
+      gs = this.studioL ? Math.max(260, this.studioL * 6) : 260,
       gr = new THREE.Mesh(
         this.geo(new THREE.PlaneGeometry(gs, gs)),
-        this.mat({ color: this.studioL ? 0x5f7a4c : 0x7b8b72 }, { finish: 'porous', repeat: 60 }),
+        this.mat(
+          { color: this.studioL ? (site ? 0x5f7a4c : STUDIO_GROUND) : 0x7b8b72 },
+          { finish: 'porous', repeat: 60 },
+        ),
       );
-    if (this.studioL) this.studioSite(ctx);
+    if (site) this.studioSite(ctx);
     gr.rotation.x = -Math.PI / 2;
     gr.position.y = -S.h / 2 - 0.01;
     gr.receiveShadow = true;
@@ -661,7 +671,15 @@ export class Viewport3D {
 
   /** Plain background colour (studio or sky by sun height); the environment replaces it when #007 env is on. */
   private background(ctx: Ctx): void {
-    this.sc.background = this.lin(new THREE.Color(skyColorHex(ctx.SUN.al)));
+    const dark = this.studioL > 0 && this.studioBg === 'studio';
+    this.sc.background = this.lin(new THREE.Color(dark ? STUDIO_BG : skyColorHex(ctx.SUN.al)));
+  }
+
+  /** #015: switch the studio between the dark background and the #011 site. */
+  setStudioBackground(bg: 'studio' | 'site'): void {
+    if (bg === this.studioBg) return;
+    this.studioBg = bg;
+    if (this.studioL && this.last) this.update(this.last.ctx, this.last.kd);
   }
 
   /** The screen (perforated panels or kinetic blades) of one design. Zones call it once per clipped rectangle. */
@@ -1386,8 +1404,10 @@ export class Viewport3D {
       trunk: Item[] = [],
       crown: Item[] = [];
     for (let i = 0; i < n; i++) {
-      const a = (i / n) * Math.PI * 2 + hash(7, i, 1, 3) * 0.12,
-        r = L * (0.62 + 0.4 * hash(7, i, 2, 5)),
+      const a = (i / n) * Math.PI * 2 + hash(7, i, 1, 3) * 0.12;
+      // #015: the Overview, Eye-level and Facade cameras look from the front (+z); no tree in their way
+      if (Math.abs(Math.atan2(Math.cos(a), Math.sin(a))) < 1.25) continue;
+      const r = L * (0.62 + 0.4 * hash(7, i, 2, 5)),
         h = 6 + 7 * hash(7, i, 3, 7),
         x = Math.cos(a) * r,
         z = Math.sin(a) * r - S.fd / 2;
@@ -1510,7 +1530,7 @@ export class Viewport3D {
     else if (open) this.decorate(ctx);
     if (first) this.preset('overview', ctx.S);
     else if (!open) this.preset('oblique', ctx.S);
-    this.sc.background = new THREE.Color(skyColorHex(ctx.SUN.al));
+    this.background(ctx);
     this.render();
   }
 

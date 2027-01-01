@@ -88,6 +88,9 @@ export interface UiState {
   /** #008: colour range of the analysis layers (fixed target scale, or this facade's own min–max) */
   lscale: 'target' | 'facade';
   setLscale: (v: 'target' | 'facade') => void;
+  /** #015: studio background, dark like before #011 (studio) or the #011 site with sky and trees */
+  studioBg: 'studio' | 'site';
+  setStudioBg: (v: 'studio' | 'site') => void;
   section: Section;
   landing: boolean;
   path: StartPath | null;
@@ -150,6 +153,11 @@ export const useUi = create<UiState>((setState, get) => ({
   setLscale: (v) => {
     setState({ lscale: v });
     lsSet(KEYS.lscale, v);
+  },
+  studioBg: lsGet(KEYS.studioBg) === 'site' ? 'site' : 'studio',
+  setStudioBg: (v) => {
+    setState({ studioBg: v });
+    lsSet(KEYS.studioBg, v);
   },
   timeline: false,
   set: (p) => {

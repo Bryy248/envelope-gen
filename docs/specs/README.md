@@ -22,6 +22,7 @@ Catatan tautan: karakter `#` di nama file harus ditulis `%23` di tautan Markdown
 | [#012](%23012%20-%20v1.1%20-%20Find%20sweet%20spots.md) | v1.1 | Find sweet spots | Merged | 30 Des 2026 | - | tech, flow, design |
 | [#013](%23013%20-%20iOS%20v1.0%20-%20Aplikasi%20iOS%20Cek%20Fasad.md) | iOS v1.0 | Aplikasi iOS Cek Fasad (Quickstart, foto, Compare; sinkron iCloud) | In progress (merge sebagian 1 Jan 2027) | 1 Jan 2027 | - | tech, flow, design |
 | [#014](%23014%20-%20iOS%20v1.0%20-%20Role%20dan%20onboarding.md) | iOS v1.0 | Role dan onboarding (4 role, izin di onboarding, ganti role) | In progress (merge sebagian 1 Jan 2027) | 1 Jan 2027 | - | tech, flow, design |
+| [#015](%23015%20-%20v1.1%20-%20Tampilan%20studio%20kembali%20gelap.md) | v1.1 | Tampilan studio kembali gelap (latar Studio/Site, bidang data jernih) | Done | 1 Jan 2027 | - | design, flow |
 
 Perubahan kecil tanpa spec yang sudah digabung ke dokumen hidup (28 Des 2026): tombol apply di Insights memberi
 umpan balik dan titik PCA bisa diklik; semua input angka memakai `Stepper`. Keduanya tercatat di tech, flow, dan design.

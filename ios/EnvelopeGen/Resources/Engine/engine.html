@@ -2849,5 +2849,5 @@ three/build/three.module.js:
    * SPDX-License-Identifier: MIT
    *)
 */
-`],{type:"text/javascript"})),t=new Map,g={version:"e288be2c373c",call(s){let r=JSON.parse(s);return new Promise(o=>{let n=new Worker(a),i=e=>{t.delete(r.id),n.terminate(),o(JSON.stringify(e))};n.onmessage=e=>{e.data.kind==="progress"?window.webkit?.messageHandlers?.progress?.postMessage(e.data):i(e.data)},n.onerror=e=>{e.preventDefault(),i({id:r.id,kind:"error",message:e.message||"The engine stopped."})},t.set(r.id,{worker:n,finish:i}),n.postMessage(r)})},cancel(s){t.get(s)?.finish({id:s,kind:"error",message:"cancelled"})}};window.engine=g;})();
+`],{type:"text/javascript"})),t=new Map,g={version:"981a03445eb9",call(s){let r=JSON.parse(s);return new Promise(o=>{let n=new Worker(a),i=e=>{t.delete(r.id),n.terminate(),o(JSON.stringify(e))};n.onmessage=e=>{e.data.kind==="progress"?window.webkit?.messageHandlers?.progress?.postMessage(e.data):i(e.data)},n.onerror=e=>{e.preventDefault(),i({id:r.id,kind:"error",message:e.message||"The engine stopped."})},t.set(r.id,{worker:n,finish:i}),n.postMessage(r)})},cancel(s){t.get(s)?.finish({id:s,kind:"error",message:"cancelled"})}};window.engine=g;})();
 </script></body></html>

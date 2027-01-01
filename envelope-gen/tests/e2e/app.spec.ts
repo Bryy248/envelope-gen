@@ -1103,6 +1103,57 @@ test('quick setup offers 13 facade materials with price, fire class and a realis
 
 // #011: the studio's rain mode: slanted white rain over the site, wetting and runoff on the facade, the rain class
 // and angle in the title; the studio switches between heat, wind and rain and picks the wind direction
+/** Mean RGB of a box of the 3D studio canvas (x and y as fractions of its size). */
+const canvasMean = async (page: Page, x0: number, x1: number, y0: number, y1: number) => {
+  const shot = await page.locator('#viewport .view3d canvas').screenshot();
+  return page.evaluate(
+    async ([b64, l, r, a, b]) => {
+      const img = new Image();
+      img.src = 'data:image/png;base64,' + b64;
+      await img.decode();
+      const c = document.createElement('canvas');
+      c.width = img.width;
+      c.height = img.height;
+      const g = c.getContext('2d')!;
+      g.drawImage(img, 0, 0);
+      const top = Math.floor(c.height * a),
+        left = Math.floor(c.width * l),
+        d = g.getImageData(
+          left,
+          top,
+          Math.max(1, Math.floor(c.width * r) - left),
+          Math.max(1, Math.floor(c.height * b) - top),
+        ).data;
+      const m = [0, 0, 0];
+      for (let i = 0; i < d.length; i += 4) for (let k = 0; k < 3; k++) m[k] += d[i + k];
+      return m.map((v) => v / (d.length / 4));
+    },
+    [shot.toString('base64'), x0, x1, y0, y1] as const,
+  );
+};
+
+test('the studio opens on the dark background and keeps the Site choice', async ({ page }) => {
+  await page.setViewportSize({ width: 1500, height: 950 });
+  await enter(page);
+  await page.getByRole('group', { name: 'Dimension' }).getByRole('button', { name: '3D', exact: true }).click();
+  await page.getByRole('group', { name: 'Overlay' }).getByRole('button', { name: 'Heat', exact: true }).click();
+  await page.getByRole('button', { name: 'Open heat, wind & rain studio' }).click();
+  await expect(page.locator('.studio-hud')).toContainText(/Iterations/, { timeout: 30_000 });
+  const bg = page.getByRole('group', { name: 'Background' });
+  await expect(bg.getByRole('button', { name: 'Studio' })).toHaveAttribute('aria-pressed', 'true');
+  await page.waitForTimeout(800);
+  // the sky or background above the scene, clear of the title (left) and the legend (right): dark by default
+  const dark = await canvasMean(page, 0.5, 0.85, 0.01, 0.04);
+  expect(Math.max(...dark)).toBeLessThan(70);
+  await bg.getByRole('button', { name: 'Site' }).click();
+  await page.waitForTimeout(800);
+  const site = await canvasMean(page, 0.5, 0.85, 0.01, 0.04);
+  expect(site[2]).toBeGreaterThan(110);
+  // the choice is remembered
+  await page.reload();
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('envgen_studio_bg'))).toBe('site');
+});
+
 test('heat, wind & rain studio shows wind-driven rain with its intensity and angle', async ({ page }) => {
   await page.setViewportSize({ width: 1500, height: 950 });
   await enter(page);
