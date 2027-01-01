@@ -111,7 +111,11 @@ test('preset and slider change the result', async ({ page }) => {
   const mid = await ottv(page);
   await openGroup(page, 'g-base');
   const slider = page.getByLabel('Window-to-wall ratio');
-  await slider.focus();
+  // the opened group may still be rendering under load: focus until the slider really has it
+  await expect(async () => {
+    await slider.focus();
+    await expect(slider).toBeFocused({ timeout: 500 });
+  }).toPass();
   await page.keyboard.press('End');
   await expect.poll(() => ottv(page)).not.toBe(mid);
   // undo restores the previous value

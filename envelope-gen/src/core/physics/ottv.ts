@@ -14,6 +14,8 @@ export const ASSUMPTIONS = {
   COP: 3.2,
   /** default electricity tariff, US$/kWh (savings table uses this fixed value) */
   tariffUsd: 0.12,
+  /** default PLN tariff, Rp/kWh, for savings shown in rupiah (web Savings page default, iOS app) */
+  tariffIdr: 1444.7,
   /** grid emission factor, kg CO₂/kWh */
   co2PerKwh: 0.8,
   /** lighting power density, W/m² */

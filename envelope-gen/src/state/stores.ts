@@ -120,7 +120,10 @@ interface Prefs {
   currency: Currency;
   idrTariff: number;
 }
-const prefs = lsJson<Prefs>(KEYS.prefs, { currency: 'USD', idrTariff: 1444.7 });
+// default PLN tariff = ASSUMPTIONS.tariffIdr (core/physics/ottv.ts; kept literal here, tests/unit/iosEngine.test.ts
+// checks they match): importing the physics module into the store changes module order and breaks live slider edits
+export const DEFAULT_IDR_TARIFF = 1444.7;
+const prefs = lsJson<Prefs>(KEYS.prefs, { currency: 'USD', idrTariff: DEFAULT_IDR_TARIFF });
 let toastId = 0;
 
 export const useUi = create<UiState>((setState, get) => ({

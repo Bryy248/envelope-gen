@@ -34,8 +34,8 @@ import { mulberry32 } from '../lib/math';
 
 export type Job =
   | { kind: 'compute' }
-  | { kind: 'optimize'; useBo: boolean; allMat?: boolean }
-  | { kind: 'kinetic'; useBo: boolean; allMat?: boolean }
+  | { kind: 'optimize'; useBo: boolean; allMat?: boolean; lockMat?: boolean }
+  | { kind: 'kinetic'; useBo: boolean; allMat?: boolean; lockMat?: boolean }
   | { kind: 'compareTypes'; useBo: boolean }
   | { kind: 'massShuffle' }
   | { kind: 'seedShuffle' }
@@ -143,9 +143,9 @@ export async function runJob(job: Job, input: JobInput, progress: Progress): Pro
     case 'compute':
       return done();
     case 'optimize':
-      return done({ message: runOptimize(ctx, { useBo: job.useBo, allMat: job.allMat }) });
+      return done({ message: runOptimize(ctx, { useBo: job.useBo, allMat: job.allMat, lockMat: job.lockMat }) });
     case 'kinetic':
-      return done({ message: runOptimizeKinetic(ctx, { useBo: job.useBo, allMat: job.allMat }) });
+      return done({ message: runOptimizeKinetic(ctx, { useBo: job.useBo, allMat: job.allMat, lockMat: job.lockMat }) });
     case 'compareTypes':
       return done({ message: compareTypes(ctx, { useBo: job.useBo }) });
     case 'vxOptimize':

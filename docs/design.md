@@ -3,7 +3,7 @@
 Dokumen hidup. Isinya design system yang **dipakai sekarang** di kode. Dasar awalnya spec #002 (desain visual dan
 aturan copy); keputusan dan perubahan sesudahnya sudah digabung ke sini. Daftar spec: [specs/README.md](specs/README.md).
 
-Terakhir diperbarui: 30 Des 2026 (sampai spec #012).
+Terakhir diperbarui: 1 Jan 2027 (sampai spec #012; app iOS #013/#014 di bagian "Aplikasi iOS").
 
 Sumber kebenaran di kode: `envelope-gen/src/styles/tokens.css` (token), `app.css` (komponen), `landing.css`
 (onboarding), `src/components/ui.tsx` (komponen React bersama), `src/render/theme.ts` (warna canvas/Three.js).
@@ -160,3 +160,22 @@ Berlaku untuk semua teks UI, toast, dokumentasi, dan spec. Dari #002 dan skill n
 - Grafik tren OTTV bisa difokus dan dibaca dengan panah kiri/kanan; nilai diumumkan lewat live region (#012).
 - Tanda ▲▼ di tabel Sweet spots disertai teks sr-only "better"/"worse" (#012).
 - Heat map biru → merah tidak ramah buta warna; legenda selalu menampilkan angka.
+
+## Aplikasi iOS
+
+Sumber: #013, #014.
+
+- **Komponen sistem SwiftUI dan HIG:** `TabView` (`.sidebarAdaptable`), `NavigationStack`, `List`, `Form`, sheet dengan
+  detent, `ContentUnavailableView`, `ProgressView` + Cancel, menu `Picker`, segmented control. Tombol memakai gaya
+  sistem; **tanpa `.glassEffect`/`.buttonStyle(.glass)`** dan tanpa cabang `#available` untuk gaya: Liquid Glass
+  muncul sendiri di iOS 26+.
+- **Palet:** `Lime` #D4F25A (isi tombol utama, progress, sorotan) selalu dengan teks `Ink` #141414; accent = ink di
+  mode terang dan lime di mode gelap (link, checkmark tetap terbaca). Warna lewat `.tint` dan asset catalog.
+  Status metrik: hijau/merah sistem + ikon + teks Pass/Fail.
+- **Progress wizard:** segmen tanpa angka, selebar layar, tetap di bawah bar navigasi.
+- **Viewer desain:** segmented 2D/3D, menu layer, legenda low → high (skala warna sama dengan web), tombol full
+  screen.
+- **Copy:** bahasa Inggris, satu kalimat per baris, satuan di label ("Width (m)"), angka Rp dengan titik ribuan,
+  angka teknis dengan titik desimal. Tanpa badge berulang: "Not validated yet" cukup satu baris di atas metrik.
+- **Aksesibilitas:** label VoiceOver per metrik ("OTTV 30.2 W/m², passes goal ≤ 35 W/m²"), judul baris sebagai label
+  dan subjudul sebagai hint, progress dibaca "Step n of 4".

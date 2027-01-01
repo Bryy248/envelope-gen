@@ -3,7 +3,7 @@
 Dokumen hidup. Isinya alur aplikasi **sekarang**, dari layar pembuka sampai ekspor. Setiap bagian menyebut spec
 asalnya ([daftar spec](specs/README.md)). Detail teknis ada di [tech.md](tech.md), tampilan di [design.md](design.md).
 
-Terakhir diperbarui: 30 Des 2026 (sampai spec #012).
+Terakhir diperbarui: 1 Jan 2027 (sampai spec #012; app iOS #013/#014 sebagian di bagian 8).
 
 ## Peta besar
 
@@ -189,3 +189,27 @@ Tiga tab: **Design** (PNG, PDF, SVG, JSON Grasshopper, DXF CNC, OBJ, IFC, gbXML)
 **Savings**, plus **Export all** (ZIP). Nama file `envelope-gen_<tipologi>_<kota>_<tanggal>.<ext>`. JSON/CSV memuat
 tabel zona dan DXF punya layer `ZONES` bila `S.vx` ada. Format tertutup (.skp, .rfa, GDL, .3dm) tidak didukung;
 SketchUp memakai OBJ.
+
+## 8. Aplikasi iOS (Cek Fasad)
+
+Sumber: #013, #014 (sebagian; Precedent, Compare, sinkron iCloud belum).
+
+```
+Buka pertama kali ── Who are you? (wajib) ── Permissions (Location, Camera; opsional) ── Check
+Check (mode sesuai role) ── Quickstart: Location ─ Wall ─ Facade ─ Goal ── Check facade ── Hasil ── Saved
+Settings: role, izin, show onboarding again, hapus semua desain, versi mesin
+```
+
+- **Role** (#014): Home owner (Quickstart, From a photo; penghematan di atas), Design professional (tiga mode),
+  Developer (Quickstart, Compare; jumlah unit), Student or lecturer (Quickstart, Compare; rumus terbuka). Bisa diganti
+  di Settings tanpa kehilangan desain. Facade partner belum ada (v2).
+- **Quickstart:** progress 4 segmen di bawah bar navigasi, tab bar disembunyikan. Location (cari 98 kota atau lokasi
+  sekarang; peta kota), Wall (8 arah atau kompas, Width (m), Height (m), lantai), Facade (8 tipe, material yang
+  cocok dengan harga/m²), Goal (5 goal; jumlah unit untuk Developer). Wall, Facade, dan Goal menampilkan preview 2D/3D
+  yang ikut berubah. Check facade = Auto-design dengan material pilihan dikunci, progress dan Cancel; hasil tersimpan
+  otomatis.
+- **Hasil:** viewer 2D/3D dengan layer Elevation/Heat/Wind/Runoff, legenda, dan full screen. Satu baris "Not
+  validated yet" membuka How we calculate (dua klaim: reproducible vs validated, rumus per langkah). 7 metrik
+  Pass/Fail dengan goal; penghematan Rp/tahun, payback, kWh. Balance all metrics (sweet spot #012) dan Share (teks).
+- **iPad:** tab menjadi sidebar (Check, Saved, Settings); hasil dua kolom (viewer kiri, metrik kanan).
+- **Saved:** semua cek, terbaru dulu, cari, geser untuk hapus.

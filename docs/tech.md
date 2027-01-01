@@ -3,7 +3,7 @@
 Dokumen hidup. Isinya kondisi kode **sekarang**, bukan rencana. Setiap bagian menyebut spec asalnya; daftar spec ada
 di [specs/README.md](specs/README.md). Diperbarui saat instruksi **merge change** (lihat [../AGENTS.md](../AGENTS.md)).
 
-Terakhir diperbarui: 30 Des 2026 (sampai spec #012).
+Terakhir diperbarui: 1 Jan 2027 (sampai spec #012; #013 dan #014 sebagian, lihat "Aplikasi iOS").
 
 ## Ringkasan
 
@@ -21,6 +21,8 @@ dijaga sama persis lewat golden test. Sumber: #001.
 | `legacy/` | HTML lama, acuan golden test (`tests/golden/record.mjs` membacanya). Jangan diubah. |
 | `envelope-gen/public/hdri/` | Tiga HDRI CC0 1K (Poly Haven) untuk mood render 3D, dimuat malas; sumber di `SOURCES.md` (#007). |
 | `docs/` | Dokumen ini, `flow.md`, `design.md`, dan `specs/`. |
+| `envelope-gen/src/bridge/`, `envelope-gen/scripts/` | Mesin untuk iOS: protokol JSON, perekam Canvas, skrip `build:engine` dan `ios:fixture` (#013). |
+| `ios/` | App iOS SwiftUI (XcodeGen `project.yml`); lihat "Aplikasi iOS" (#013, #014). |
 
 ## Stack
 
@@ -90,7 +92,8 @@ Aturan yang wajib dijaga:
 `compute`, `optimize`, `kinetic`, `compareTypes`, `compareAll`, `vxOptimize`, `vxCompare`, `mixed`, `massShuffle`,
 `seedShuffle`, `metric`, `pareto`, `sensitivity`, `bo`, `nsga`, `knn`, `surrogate`, `matchImage`, `fix`,
 `precedent`, `optComponents`, `catalog`, `outliers`, `sweetSpot` (#012; tidak mengubah desain). `optimize` dan
-`kinetic` menerima `allMat` (#010): bawaan hanya 7 material legacy. CFD berjalan di `cfd.worker.ts` sendiri (lattice Boltzmann,
+`kinetic` menerima `allMat` (#010): bawaan hanya 7 material legacy, dan `lockMat` (#013): material desain tidak dicari
+ulang (dipakai Quickstart iOS; bawaan mati, golden tidak berubah). CFD berjalan di `cfd.worker.ts` sendiri (lattice Boltzmann,
 #003/#005); IFC di `ifc.worker.ts` (#004).
 
 ## Folder `src/`
@@ -190,8 +193,11 @@ Gotcha yang sudah memakan waktu:
 - Tab Insights adalah `PillTabs` (role `button`), bukan `tab`.
 - Render 3D (#007) dipakai lewat tombol `Render: <preset>` dan `.render-panel`. Efek hanya berlaku di mode Elevation 3D tanpa studio; `Viewport.tsx` mengirim `RENDER_OFF` untuk layer data. Untuk memeriksa efek, bandingkan screenshot efek on/off: hasil identik berarti pass tidak jalan (`pipe.configure()` harus dipanggil di `update`).
 - Posisi titik di grafik canvas harus disimpan di `useRef`, bukan array per render.
-- Tes "preset and slider change the result" dan "CFD preview" kadang gagal hanya saat seluruh suite berjalan; lulus
-  bila dijalankan sendiri.
+- Tes "CFD preview" kadang gagal hanya saat seluruh suite berjalan; lulus bila dijalankan sendiri. "preset and slider
+  change the result" sekarang menunggu slider benar-benar fokus (`toPass`) karena grup yang baru dibuka masih dirender
+  (#013).
+- Jangan mengimpor modul `core/physics/*` ke `state/stores.ts`: urutan modul berubah dan e2e slider gagal. Tarif PLN
+  bawaan ditulis literal `DEFAULT_IDR_TARIFF` dan Vitest memastikan sama dengan `ASSUMPTIONS.tariffIdr` (#013).
 - Spec sementara (screenshot) harus berada di `tests/e2e/` dan dihapus setelahnya.
 - Node dan Chrome berbeda di bit terakhir `Math.sin/cos/pow`; bit-exact hanya diperiksa di Chrome.
 - Assertion e2e yang gagal membuat Playwright menunggu sampai timeout tes (±10 menit). Saat mengulang satu tes, pakai
@@ -214,3 +220,57 @@ Komentar kode masih memakai label versi lama. Padanannya:
 | "v5", "spec v5" | #006 |
 
 Catatan: komentar "legacy v5 `shade`" di `actions.ts` merujuk versi internal HTML lama, bukan spec #006.
+
+## Aplikasi iOS
+
+Sumber: #013, #014. Status: fase 1–3 selesai (mesin, app shell, onboarding role, Quickstart, hasil 2D/3D/layer);
+Precedent, Compare, sinkron iCloud, PDF share, dan icon final belum (spec tetap In progress).
+
+### Arsitektur
+
+- **Satu mesin hitung.** `src/bridge/protocol.ts` membungkus `runJob` dan data inti dalam protokol JSON. Op:
+  - `run` (job + `summary`: 7 metrik dengan ambang `FIX` dan penghematan Rp dari `ASSUMPTIONS.tariffIdr`);
+  - `defaults` (params, preset, 98 kota, 8 tipe, 13 material, 5 goal);
+  - `quickstart` (desain dari kota/dinding/tipe/material/goal);
+  - `elevation` (perekam Canvas, layer `plain|heat|wind|runoff`, posisi dinding, legenda);
+  - `trace` (How we calculate dari `groundTruth`);
+  - `model` (OBJ dari `objStr`).
+
+  `npm run build:engine` mem-bundle (esbuild IIFE, Safari 18) ke
+  `ios/EnvelopeGen/Resources/Engine/engine.html` (±712 KB, worker inline) + `engine.json` (versi = 12 digit hash
+  sumber). `tests/unit/iosEngine.test.ts` gagal bila sumber berubah tanpa rebuild.
+- **EngineHost** (`ios/EnvelopeGen/Engine/EngineHost.swift`): WKWebView tersembunyi (JIT; `JSContext` di iOS tanpa
+  JIT), `loadHTMLString` dengan base URL https palsu, data store non-persistent, jaringan diblokir content rule list.
+  Satu Web Worker per job, jadi Cancel (pembatalan Task Swift) hanya menghentikan job itu. Retry sekali bila proses
+  WebContent mati.
+- **2D:** `src/bridge/recorder.ts` menjalankan `render/elevation2d.ts` dengan canvas tiruan dan mengirim daftar op;
+  `ElevationCanvas.swift` memutarnya di SwiftUI `Canvas` (vektor, palet terang/gelap).
+- **3D:** `FacadeScene.swift`, RealityKit `ARView` non-AR. OBJ diurai menjadi mesh dengan normal per-face dan UV dari
+  posisi di dinding. Teksturnya gambar 2D layer yang sama (dipotong ke dinding), ditambah kaca, pelat lantai, massa
+  bangunan, tanah, matahari, dan cahaya isi. Orbit: geser, cubit, ketuk dua kali.
+- **Data:** SwiftData `Design` (params, summary, versi mesin; properti bawaan/opsional agar siap CloudKit). Role di
+  UserDefaults + iCloud key-value. Argumen `-uiTest` = data in-memory dan role kosong.
+- iPhone dan iPad (satu target, iOS 18, Swift 6 strict concurrency), bundle `com.brian.envelopegen`, UI bahasa
+  Inggris.
+
+### Tes dan perintah
+
+| Perintah (dari `ios/`) | Isi |
+| --- | --- |
+| `xcodegen` | Membuat ulang `EnvelopeGen.xcodeproj` setelah menambah file |
+| `xcodebuild test -scheme EnvelopeGen -destination 'platform=iOS Simulator,name=iPhone 17 Pro'` | Swift Testing (paritas 60 skenario golden toleransi 1e-9, host mesin, katalog, Quickstart, OBJ) + tes UI |
+| `npm run ios:fixture` (dari `envelope-gen/`) | Memilih ulang 60 skenario paritas dan memverifikasinya di Node |
+
+Tes UI masih XCTest: Xcode 27.2 memblokir `import Testing` di bundle tes UI (`_Testing_Unavailable`). Pindah ke
+`@Test` saat Xcode 27.3. Jalankan juga di simulator iPad.
+
+### Gotcha iOS
+
+- Regex content blocker WebKit tidak mendukung `|`: satu rule per skema.
+- `RealityView` dengan kamera virtual tidak merender di simulator iOS 27.2; pakai `ARView` non-AR.
+- Di iOS 18+ `look(at:from:)` memakai arah depan `.positiveZ`; kamera dan cahaya harus `forward: .negativeZ`.
+- Dua `ARView` aktif bersamaan membuat salah satunya kosong; viewer kartu disembunyikan saat full screen.
+- `MATERIAL_INFO.idr` bisa null; di Swift opsional.
+- Label aksesibilitas baris dengan judul + subjudul = judul saja (subjudul jadi hint), supaya VoiceOver dan tes UI
+  menemukannya.
+- Tombol yang tertutup bar bawah (`safeAreaInset`) ikut terklik oleh tes; scroll dulu.

@@ -13,6 +13,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "golden:record": "node tests/golden/record.mjs",
+    "build:engine": "node scripts/build-engine.mjs",
+    "ios:fixture": "node scripts/ios-parity-fixture.mjs",
     "e2e": "playwright test"
   },
   "dependencies": {
