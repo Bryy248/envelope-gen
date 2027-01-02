@@ -24,7 +24,7 @@ struct EnvelopeGenApp: App {
                     for: NSUbiquitousKeyValueStore.didChangeExternallyNotification
                 )) { _ in roles.pullFromCloud() }
         }
-        .modelContainer(for: Design.self, inMemory: Self.uiTest)
+        .modelContainer(for: [Design.self, StudioPreset.self], inMemory: Self.uiTest)
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { permissions.refresh() }
         }

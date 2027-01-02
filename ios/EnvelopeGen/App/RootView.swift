@@ -16,19 +16,22 @@ struct RootView: View {
     var body: some View {
         TabView(selection: $section) {
             Tab("Check", systemImage: "building.2", value: .check) {
-                CheckView(openSettings: compact ? { settingsSheet = true } : nil)
+                CheckView(openSettings: compact ? { settingsSheet = true } : nil).tint(Color.accent)
             }
             Tab("Saved", systemImage: "folder", value: .saved) {
-                SavedView(openSettings: compact ? { settingsSheet = true } : nil)
+                SavedView(openSettings: compact ? { settingsSheet = true } : nil).tint(Color.accent)
             }
             // iPhone opens Settings from the toolbar; the iPad sidebar lists it
             if !compact {
                 Tab("Settings", systemImage: "gearshape", value: .settings) {
-                    SettingsView(showOnboarding: { onboarding = true })
+                    SettingsView(showOnboarding: { onboarding = true }).tint(Color.accent)
                 }
             }
         }
         .tabViewStyle(.sidebarAdaptable)
+        // the selected tab in tangerine (user palette "Solar & Tangerine"): #FB9649 in dark mode, a deeper #C2561A in
+        // light mode so the icon keeps 3:1 against the light tab bar; content keeps the ink/solar accent
+        .tint(Color.tabAccent)
         .sheet(isPresented: $settingsSheet) {
             SettingsView(showOnboarding: {
                 settingsSheet = false

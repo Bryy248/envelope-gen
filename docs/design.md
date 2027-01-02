@@ -3,7 +3,7 @@
 Dokumen hidup. Isinya design system yang **dipakai sekarang** di kode. Dasar awalnya spec #002 (desain visual dan
 aturan copy); keputusan dan perubahan sesudahnya sudah digabung ke sini. Daftar spec: [specs/README.md](specs/README.md).
 
-Terakhir diperbarui: 1 Jan 2027 (sampai spec #012; app iOS #013/#014 di bagian "Aplikasi iOS").
+Terakhir diperbarui: 2 Jan 2027 (sampai spec #016; app iOS #013/#014/#016 di bagian "Aplikasi iOS").
 
 Sumber kebenaran di kode: `envelope-gen/src/styles/tokens.css` (token), `app.css` (komponen), `landing.css`
 (onboarding), `src/components/ui.tsx` (komponen React bersama), `src/render/theme.ts` (warna canvas/Three.js).
@@ -114,8 +114,11 @@ Tombol: tinggi 40 px (`.btn`), `.btn small` 30 px, `.btn primary` latar `--blue`
 - Layer analisis (#008): warna diinterpolasi antar pusat panel (gradasi). Palet sequential tiap layer tetap; Wind load
   diverging dengan titik tengah netral di 0 (juga pada skala This facade). Legenda menulis ujung skala dalam satuan
   layer.
-- Bidang data studio (#011): garis kontur 8 tingkat (warna × 0,72), bidang 72–88 % opak. Hujan = garis putih
-  semi-transparan (opacity 0,55). Judul studio di atas pelat `rgb(14 20 27 / 0.72)` karena langitnya terang.
+- Bidang data studio (#011, #015): garis kontur 8 tingkat (warna × 0,72). Bidang tidak transparan (warna = legenda),
+  digambar hingga 4× grid solver dengan nilai bilinear. Garis arus opacity 0,6 di atas bidang; hujan = garis putih
+  opacity 0,9. Judul studio di atas pelat `rgb(14 20 27 / 0.72)`, terbaca di kedua latar.
+- Latar studio (#015): Studio = #0e141b dengan tanah #1c2630 (bawaan); Site = lingkungan #011. Pilihan lewat `PillTabs`
+  "Background".
 
 ## Preview 3D (#007)
 
@@ -134,8 +137,8 @@ Tombol: tinggi 40 px (`.btn`), `.btn small` 30 px, `.btn primary` latar `--blue`
   - 2D: pola yang sama.
 - Mode layer: elemen typology matte dan tanpa tekstur, supaya warna data terbaca apa adanya (#008).
 - Bayangan matahari memakai `bias −0.001` dan `normalBias 0.12` (tanpa garis acne) (#008).
-- Studio (#011): tetap tanpa efek render #007 (`RENDER_OFF`). Lingkungannya langit dari matahari, rumput, paving, dan
-  pohon low-poly.
+- Studio (#011, #015): tetap tanpa efek render #007 (`RENDER_OFF`). Latar Studio gelap polos (bawaan) atau Site: langit
+  dari matahari, rumput, paving, dan pohon low-poly di luar sektor depan fasad.
 
 ## Aturan copy
 
@@ -163,19 +166,34 @@ Berlaku untuk semua teks UI, toast, dokumentasi, dan spec. Dari #002 dan skill n
 
 ## Aplikasi iOS
 
-Sumber: #013, #014.
+Sumber: #013, #014, #016.
 
 - **Komponen sistem SwiftUI dan HIG:** `TabView` (`.sidebarAdaptable`), `NavigationStack`, `List`, `Form`, sheet dengan
-  detent, `ContentUnavailableView`, `ProgressView` + Cancel, menu `Picker`, segmented control. Tombol memakai gaya
-  sistem; **tanpa `.glassEffect`/`.buttonStyle(.glass)`** dan tanpa cabang `#available` untuk gaya: Liquid Glass
+  detent, `ContentUnavailableView`, `ProgressView` + Cancel, menu `Picker`, `PhotosPicker`, share sheet. Tombol memakai
+  gaya sistem; **tanpa `.glassEffect`/`.buttonStyle(.glass)`** dan tanpa cabang `#available` untuk gaya: Liquid Glass
   muncul sendiri di iOS 26+.
-- **Palet:** `Lime` #D4F25A (isi tombol utama, progress, sorotan) selalu dengan teks `Ink` #141414; accent = ink di
-  mode terang dan lime di mode gelap (link, checkmark tetap terbaca). Warna lewat `.tint` dan asset catalog.
-  Status metrik: hijau/merah sistem + ikon + teks Pass/Fail.
-- **Progress wizard:** segmen tanpa angka, selebar layar, tetap di bawah bar navigasi.
+- **Palet Solar & Tangerine:** `Solar` #F9D849, `Tangerine` #FB9649, `Ink` #141414.
+  - Tombol utama (`.primaryAction()`): pil `PrimaryFill` (ink di terang, solar di gelap) dengan teks `OnPrimary`
+    (putih / ink). Tombol sekunder di sebelahnya = `.bordered` dengan lebar yang sama.
+  - `AccentColor` ink (terang) / solar (gelap); tab terpilih `TabAccent` #C2561A (terang, kontras ikon ≥ 3 : 1) /
+    #FB9649 (gelap). Progress = gradasi solar → tangerine.
+  - Status metrik: hijau/merah sistem + ikon + teks Pass/Fail.
+- **Latar:** `BrandGradient` (`MeshGradient` 3×3, netral hangat + solar + tangerine, versi gelap cokelat tua; statis)
+  lewat `.brandBackground()` di semua layar. Baris kartu `.regularMaterial` (`.cardRows()`); hero Check
+  `ultraThinMaterial`, teks `.primary`.
+- **Wizard:** progress bersegmen tanpa angka, selebar layar, tetap di bawah bar navigasi; bar tombol bawah transparan.
+  Tab bar disembunyikan sampai hasil.
+- **Pilihan Yes/No** (pre-qualifier): baris pil penuh; terpilih = isi `PrimaryFill` + `checkmark.circle`, lainnya
+  material + `circle`; trait `isSelected`. Tidak memakai segmented control.
+- **Pilih banyak** (Compare types, Saved Select): kartu/baris dengan `checkmark.circle.fill`, tepi aksen saat terpilih;
+  bukan edit mode `List`.
 - **Viewer desain:** segmented 2D/3D, menu layer, legenda low → high (skala warna sama dengan web), tombol full
-  screen.
+  screen. Thumbnail tipe = elevasi asli tanpa teks kecil.
+- **Tabel Compare:** satu kolom per tipe, nilai terbaik tebal + bintang + kata "best" (bukan hanya warna), Rupiah
+  ringkas "Rp 15.3 M" dengan label VoiceOver angka penuh.
 - **Copy:** bahasa Inggris, satu kalimat per baris, satuan di label ("Width (m)"), angka Rp dengan titik ribuan,
-  angka teknis dengan titik desimal. Tanpa badge berulang: "Not validated yet" cukup satu baris di atas metrik.
+  angka teknis dan koordinat dengan titik desimal. Tanpa badge berulang: "Not validated yet" cukup satu baris di atas
+  metrik. Estimasi diberi keterangan ("Estimate, not a financing offer.", "Indicative only. Not an assessment.").
 - **Aksesibilitas:** label VoiceOver per metrik ("OTTV 30.2 W/m², passes goal ≤ 35 W/m²"), judul baris sebagai label
-  dan subjudul sebagai hint, progress dibaca "Step n of 4".
+  dan subjudul sebagai hint, progress dibaca "Step n of N", pilihan dengan trait `isSelected`, teks panjang
+  (penjelasan Learn) turun baris dan bisa digulir.

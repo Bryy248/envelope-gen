@@ -65,7 +65,8 @@ enum ObjMesh {
 /// colours), in front of a glazed building with floor slabs, lit by the sun and a soft fill. RealityKit `ARView`
 /// without AR (no camera access), with an orbit camera: drag to turn, pinch to zoom, double-tap to reset.
 struct FacadeScene: UIViewRepresentable {
-    let model: FacadeModel
+    let geometry: FacadeGeometry
+    /// the drawing of the current layer; a new one is swapped into the screen material without rebuilding the scene
     let texture: CGImage
 
     func makeCoordinator() -> Orbit { Orbit() }
@@ -78,8 +79,10 @@ struct FacadeScene: UIViewRepresentable {
         })
         view.renderOptions.insert(.disableMotionBlur)
         let orbit = context.coordinator
-        orbit.attach(to: view, model: model, texture: texture)
-        view.addGestureRecognizer(UIPanGestureRecognizer(target: orbit, action: #selector(Orbit.pan(_:))))
+        orbit.attach(to: view, geometry: geometry, texture: texture)
+        let pan = UIPanGestureRecognizer(target: orbit, action: #selector(Orbit.pan(_:)))
+        pan.delegate = orbit
+        view.addGestureRecognizer(pan)
         view.addGestureRecognizer(UIPinchGestureRecognizer(target: orbit, action: #selector(Orbit.pinch(_:))))
         let reset = UITapGestureRecognizer(target: orbit, action: #selector(Orbit.reset))
         reset.numberOfTapsRequired = 2
@@ -89,10 +92,23 @@ struct FacadeScene: UIViewRepresentable {
         return view
     }
 
-    func updateUIView(_ view: ARView, context: Context) {}
+    func updateUIView(_ view: ARView, context: Context) {
+        context.coordinator.show(texture)
+    }
 
     @MainActor
-    final class Orbit: NSObject {
+    final class Orbit: NSObject, UIGestureRecognizerDelegate {
+        /// Inside a scrolling list only sideways drags turn the model, so vertical drags still scroll the page; in full
+        /// screen (no scroll view around it) every drag orbits.
+        func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool {
+            guard let pan = g as? UIPanGestureRecognizer, let view = pan.view else { return true }
+            var v = view.superview
+            while let s = v, !(s is UIScrollView) { v = s.superview }
+            guard v != nil else { return true }
+            let velocity = pan.velocity(in: view)
+            return abs(velocity.x) > abs(velocity.y)
+        }
+
         private let camera = PerspectiveCamera()
         private static let start: (yaw: Float, pitch: Float) = (-0.6, 0.12)
         private var yaw = start.yaw
@@ -100,10 +116,16 @@ struct FacadeScene: UIViewRepresentable {
         private var distance: Float = 1
         private var base: Float = 1
         private var target: SIMD3<Float> = .zero
+        private var screens: [ModelEntity] = []
+        private var shown: CGImage?
 
-        func attach(to view: ARView, model: FacadeModel, texture: CGImage) {
+        func attach(to view: ARView, geometry: FacadeGeometry, texture: CGImage) {
+            let model = geometry.model
             let anchor = AnchorEntity(world: .zero)
-            anchor.addChild(FacadeScene.build(model, texture: texture))
+            let (root, screens) = FacadeScene.build(geometry)
+            self.screens = screens
+            show(texture)
+            anchor.addChild(root)
             // sun from its altitude and azimuth relative to the direction the wall faces; lights shine along -Z
             let sun = DirectionalLight()
             sun.light.intensity = 4000
@@ -123,6 +145,19 @@ struct FacadeScene: UIViewRepresentable {
             target = [0, -Float(model.h) * 0.1, 0]
             wall = [Float(model.w), Float(model.h)]
             place()
+        }
+
+        /// Put a layer's drawing on the screen parts (no-op when it is already shown).
+        func show(_ texture: CGImage) {
+            guard texture !== shown,
+                  let tex = try? TextureResource(image: texture, options: .init(semantic: .color))
+            else { return }
+            shown = texture
+            for e in screens {
+                guard var m = e.model?.materials.first as? PhysicallyBasedMaterial else { continue }
+                m.baseColor = .init(tint: .white, texture: .init(tex))
+                e.model?.materials = [m]
+            }
         }
 
         private var wall: SIMD2<Float> = [1, 1]
@@ -175,50 +210,34 @@ struct FacadeScene: UIViewRepresentable {
         }
     }
 
-    /// Flat-shaded mesh: every triangle gets its own vertices and face normal, and texture coordinates from its
-    /// position on the wall (u across, v up).
-    static func mesh(_ part: ObjMesh.Part, w: Float, h: Float) -> MeshResource? {
-        var pos: [SIMD3<Float>] = [], nor: [SIMD3<Float>] = [], uv: [SIMD2<Float>] = []
-        pos.reserveCapacity(part.indices.count)
-        for t in stride(from: 0, to: part.indices.count - 2, by: 3) {
-            let a = part.positions[Int(part.indices[t])], b = part.positions[Int(part.indices[t + 1])],
-                c = part.positions[Int(part.indices[t + 2])]
-            let n = simd_normalize(simd_cross(b - a, c - a))
-            for p in [a, b, c] {
-                pos.append(p)
-                nor.append(n.x.isFinite ? n : [0, 0, 1])
-                uv.append([p.x / w, p.y / h])
-            }
-        }
-        var d = MeshDescriptor(name: part.name)
-        d.positions = MeshBuffers.Positions(pos)
-        d.normals = MeshBuffers.Normals(nor)
-        d.textureCoordinates = MeshBuffers.TextureCoordinates(uv)
-        d.primitives = .triangles((0..<UInt32(pos.count)).map { $0 })
-        return try? MeshResource.generate(from: [d])
-    }
-
-    /// The wall centred on the origin: textured screen, glazing with floor slabs, the building behind, the ground.
-    static func build(_ model: FacadeModel, texture: CGImage) -> Entity {
+    /// The wall centred on the origin: screen parts (textured later by `show`), glazing with floor slabs, the building
+    /// behind, the ground. Returns the root and the screen entities.
+    static func build(_ geometry: FacadeGeometry) -> (Entity, [ModelEntity]) {
+        let model = geometry.model
         let root = Entity()
         let w = Float(model.w), h = Float(model.h)
         var screen = PhysicallyBasedMaterial()
-        if let tex = try? TextureResource(image: texture, options: .init(semantic: .color)) {
-            screen.baseColor = .init(tint: .white, texture: .init(tex))
-        } else {
-            screen.baseColor = .init(tint: UIColor(hex: model.color) ?? .gray)
-        }
+        screen.baseColor = .init(tint: UIColor(hex: model.color) ?? .gray)
         screen.roughness = 0.55
         screen.metallic = 0.15
         screen.faceCulling = .none
-        for part in ObjMesh.parts(model.obj) {
-            guard let mesh = mesh(part, w: w, h: h) else { continue }
-            var m = screen
+        var screens: [ModelEntity] = []
+        for part in geometry.parts {
+            var d = MeshDescriptor(name: part.name)
+            d.positions = MeshBuffers.Positions(part.positions)
+            d.normals = MeshBuffers.Normals(part.normals)
+            d.textureCoordinates = MeshBuffers.TextureCoordinates(part.uv)
+            d.primitives = .triangles((0..<UInt32(part.positions.count)).map { $0 })
+            guard let mesh = try? MeshResource.generate(from: [d]) else { continue }
             if part.name.hasPrefix("SUBFRAME") {
-                m = PhysicallyBasedMaterial()
+                var m = PhysicallyBasedMaterial()
                 m.baseColor = .init(tint: .darkGray)
+                root.addChild(ModelEntity(mesh: mesh, materials: [m]))
+            } else {
+                let e = ModelEntity(mesh: mesh, materials: [screen])
+                screens.append(e)
+                root.addChild(e)
             }
-            root.addChild(ModelEntity(mesh: mesh, materials: [m]))
         }
         let concrete = SimpleMaterial(color: UIColor(white: 0.78, alpha: 1), roughness: 0.9, isMetallic: false)
         // glazing just behind the screen
@@ -247,7 +266,41 @@ struct FacadeScene: UIViewRepresentable {
         ground.position = [w / 2, -0.01, 0]
         root.addChild(ground)
         root.position = [-w / 2, -h / 2, 0]
-        return root
+        return (root, screens)
+    }
+}
+
+/// The 3D model ready for RealityKit: OBJ parsed and flattened into flat-shaded triangles (own vertices, face
+/// normal, texture coordinates from the position on the wall). Built off the main thread.
+struct FacadeGeometry: Sendable {
+    struct Part: Sendable {
+        var name: String
+        var positions: [SIMD3<Float>]
+        var normals: [SIMD3<Float>]
+        var uv: [SIMD2<Float>]
+    }
+
+    let model: FacadeModel
+    let parts: [Part]
+
+    init(_ model: FacadeModel) {
+        self.model = model
+        let w = Float(model.w), h = Float(model.h)
+        parts = ObjMesh.parts(model.obj).map { part in
+            var p = Part(name: part.name, positions: [], normals: [], uv: [])
+            p.positions.reserveCapacity(part.indices.count)
+            for t in stride(from: 0, to: part.indices.count - 2, by: 3) {
+                let a = part.positions[Int(part.indices[t])], b = part.positions[Int(part.indices[t + 1])],
+                    c = part.positions[Int(part.indices[t + 2])]
+                let n = simd_normalize(simd_cross(b - a, c - a))
+                for q in [a, b, c] {
+                    p.positions.append(q)
+                    p.normals.append(n.x.isFinite ? n : [0, 0, 1])
+                    p.uv.append([q.x / w, q.y / h])
+                }
+            }
+            return p
+        }
     }
 }
 

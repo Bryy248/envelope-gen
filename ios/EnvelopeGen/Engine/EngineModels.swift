@@ -55,7 +55,11 @@ struct EngineCatalog: Decodable, Sendable {
 
 /// What the Quickstart wizard collects (`QuickstartInput`).
 struct QuickstartInput: Codable, Sendable, Hashable {
+    /// the nearest city (climate data, name) when an exact site is given
     var city: Int
+    /// exact site in degrees (revision 2 Jan 2027); nil uses the city's coordinates
+    var lat: Double? = nil
+    var lon: Double? = nil
     /// direction the wall faces, degrees from north: 0, 45, … 315
     var az: Int
     var w: Double
@@ -129,6 +133,13 @@ extension JSONValue {
     }
 
     var data: Data { (try? JSONEncoder().encode(self)) ?? Data("null".utf8) }
+
+    /// JSON with sorted keys: the same value always gives the same bytes (cache keys)
+    var stableData: Data {
+        let e = JSONEncoder()
+        e.outputFormatting = .sortedKeys
+        return (try? e.encode(self)) ?? Data("null".utf8)
+    }
 
     init(data: Data) throws {
         self = try JSONDecoder().decode(JSONValue.self, from: data)

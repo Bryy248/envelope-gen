@@ -3,7 +3,7 @@
 Dokumen hidup. Isinya alur aplikasi **sekarang**, dari layar pembuka sampai ekspor. Setiap bagian menyebut spec
 asalnya ([daftar spec](specs/README.md)). Detail teknis ada di [tech.md](tech.md), tampilan di [design.md](design.md).
 
-Terakhir diperbarui: 1 Jan 2027 (sampai spec #012; app iOS #013/#014 sebagian di bagian 8).
+Terakhir diperbarui: 2 Jan 2027 (sampai spec #016; app iOS #013/#014 sebagian di bagian 8).
 
 ## Peta besar
 
@@ -113,10 +113,13 @@ Rail hasil (#012):
     ini, ditulis di samping tombol ("Sky view on this facade: 55 % to 91 %");
   - Worst issue tetap per kategori, dengan intensitas mengikuti seberapa jauh di luar target.
 - Klik panel di Elevation untuk transformasi per panel; brush dengan undo/redo.
-- **Studio heat, wind & rain** (#005, #011), tombol "Open heat, wind & rain studio" dari 3D Heat, Wind, atau Runoff:
+- **Studio heat, wind & rain** (#005, #011, #015), tombol "Open heat, wind & rain studio" dari 3D Heat, Wind, atau Runoff:
   - tampilan penuh: bidang data dengan kontur, partikel, garis arus 3D, potongan, sun path;
   - slider tanggal dan jam; angin mengikuti bulan desain;
-  - lingkungan: langit dari matahari, rumput, paving, pohon; kamera Overview dekat bangunan;
+  - **Background: Studio · Site** (#015): Studio (bawaan) = latar gelap polos tanpa rumput, paving, atau pohon; Site =
+    langit dari matahari, rumput, paving, pohon (tidak di depan fasad, arah kamera preset). Pilihan disimpan per
+    browser; kamera Overview dekat bangunan;
+  - bidang data tidak transparan, jadi warnanya sama dengan legenda; garis arus di atasnya lebih tipis;
   - **Studio mode: Heat · Wind · Rain**, dan **Wind from** (8 arah, menyetel angin manual);
   - pembacaan nilai di tab Plan menyebut kelas kenyamanan Lawson;
   - **Rain** (memakai solver angin): pilihan Light 2 / Moderate 7 / Heavy 15 (bawaan) / Very heavy 30 mm/h; garis hujan
@@ -192,24 +195,47 @@ SketchUp memakai OBJ.
 
 ## 8. Aplikasi iOS (Cek Fasad)
 
-Sumber: #013, #014 (sebagian; Precedent, Compare, sinkron iCloud belum).
+Sumber: #013, #014, #016 (sinkron iCloud belum).
 
 ```
 Buka pertama kali ── Who are you? (wajib) ── Permissions (Location, Camera; opsional) ── Check
-Check (mode sesuai role) ── Quickstart: Location ─ Wall ─ Facade ─ Goal ── Check facade ── Hasil ── Saved
-Settings: role, izin, show onboarding again, hapus semua desain, versi mesin
+Check (mode sesuai role) ─┬ Quickstart: Location ─ Wall ─ Facade ─ Goal ── Check facade ── Hasil
+                          ├ From a photo: Photo ─ Location ─ Wall ── Check facade ── Hasil
+                          ├ Compare types: Location ─ Wall ─ Types ── Tabel ── Open ── Hasil
+                          ├ Home owner: Is a facade right for my house? ── Show my facade ─ Location ── Hasil (Adjust)
+                          └ Design professional: Start from a preset ── Quickstart dengan preset terisi
+Hasil tersimpan otomatis di Saved. Settings: role, izin, kurs, preset studio, show onboarding again, hapus semua, versi
 ```
 
 - **Role** (#014): Home owner (Quickstart, From a photo; penghematan di atas), Design professional (tiga mode),
   Developer (Quickstart, Compare; jumlah unit), Student or lecturer (Quickstart, Compare; rumus terbuka). Bisa diganti
   di Settings tanpa kehilangan desain. Facade partner belum ada (v2).
-- **Quickstart:** progress 4 segmen di bawah bar navigasi, tab bar disembunyikan. Location (cari 98 kota atau lokasi
-  sekarang; peta kota), Wall (8 arah atau kompas, Width (m), Height (m), lantai), Facade (8 tipe, material yang
-  cocok dengan harga/m²), Goal (5 goal; jumlah unit untuk Developer). Wall, Facade, dan Goal menampilkan preview 2D/3D
-  yang ikut berubah. Check facade = Auto-design dengan material pilihan dikunci, progress dan Cancel; hasil tersimpan
-  otomatis.
-- **Hasil:** viewer 2D/3D dengan layer Elevation/Heat/Wind/Runoff, legenda, dan full screen. Satu baris "Not
-  validated yet" membuka How we calculate (dua klaim: reproducible vs validated, rumus per langkah). 7 metrik
-  Pass/Fail dengan goal; penghematan Rp/tahun, payback, kWh. Balance all metrics (sweet spot #012) dan Share (teks).
+- **Quickstart:** progress bersegmen di bawah bar navigasi, tab bar disembunyikan.
+  - Location: cari 98 kota, lokasi sekarang (koordinat persis), ketuk peta untuk pin, atau isi Latitude/Longitude;
+    kota terdekat dipakai untuk iklim; "Use the city centre instead" kembali ke kota.
+  - Wall: 8 arah atau kompas, Width (m), Height (m), lantai.
+  - Facade: 8 tipe dengan thumbnail elevasi, material yang cocok dengan harga/m²; Design professional melihat chip
+    preset studio dan "Save as preset".
+  - Goal: nama proyek, 5 goal, jumlah unit untuk Developer.
+  - Wall, Facade, dan Goal menampilkan preview 2D/3D. Check facade = Auto-design dengan material dikunci, progress
+    dan Cancel.
+- **From a photo** (#013 §2): pilih foto atau kamera → mesin membaca dinding, kaca, rangka/louver, tanaman →
+  "Show what was read", Close/Partial match (overlap bukaan, ΔE), elemen yang terbaca, koreksi label per kelompok
+  warna, tinggi lantai, "Read again" → Location → Wall (ukuran dari foto) → hasil. Foto tidak disimpan.
+- **Compare types** (#013 §3): Location → Wall → pilih 2–3 tipe → tabel 7 metrik + penghematan (terbaik dari 16 desain
+  per tipe, goal Balanced; terbaik ditandai bintang + "best", tidak ditandai bila sama) → Open menghitung dan
+  menyimpan tipe itu.
+- **Hasil:** judul = nama proyek (bisa diganti), tipe · material, lokasi. Viewer 2D/3D dengan layer
+  Elevation/Heat/Wind/Runoff, legenda, full screen. "Not validated yet" membuka How we calculate. 7 metrik Pass/Fail
+  dengan goal; penghematan Rp/tahun, payback, kWh. Balance all metrics (#012). Export: PDF report, Client brief (Design
+  professional), OBJ, teks. Tambahan per role (#016):
+  - Home owner: **Monthly** (tenor 12/24/36/60 bulan, bunga, cicilan vs hemat per bulan, "Payback at your rate") dan
+    **Adjust** (arah dinding, lebar, tipe → "Update my facade" menghitung ulang desain yang sama);
+  - Developer dan Design professional: **Certification** (GREENSHIP EEC P2, Green Mark 2021, EDGE energi; indikatif);
+  - Developer: stepper jumlah unit, tersimpan per desain;
+  - How we calculate → **Learn step by step** (32 langkah, alasan per grup; ditonjolkan untuk Student or lecturer).
+- **Pre-qualifier** (Home owner): 4 pertanyaan Yes/No, satu kalimat saran, lalu "Show my facade" → Location → hasil
+  (dinding barat bila kena sinar sore). Jawaban tetap di perangkat.
+- **Saved:** semua cek, terbaru dulu, cari, geser untuk hapus. Developer: Select → centang desain → "Summary of N"
+  (total hemat dan kWh × unit, OTTV rata-rata tertimbang, desain lolos per metrik, payback, ekspor CSV).
 - **iPad:** tab menjadi sidebar (Check, Saved, Settings); hasil dua kolom (viewer kiri, metrik kanan).
-- **Saved:** semua cek, terbaru dulu, cari, geser untuk hapus.

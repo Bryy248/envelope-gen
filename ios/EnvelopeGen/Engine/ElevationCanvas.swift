@@ -44,13 +44,15 @@ enum FacadeLayer: String, CaseIterable, Identifiable, Sendable {
 /// built under the current transform, `save`/`restore` keep style, transform and clip.
 struct ElevationCanvas: View {
     let recording: ElevationRecording
+    /// false for pictures (type thumbnails, the 3D texture): the drawing's small captions are left out
+    var showsText = true
 
     var body: some View {
         Canvas { context, size in
             let k = min(size.width / recording.w, size.height / recording.h)
             var ctx = context
             ctx.translateBy(x: (size.width - recording.w * k) / 2, y: (size.height - recording.h * k) / 2)
-            var player = CanvasPlayer(recording: recording)
+            var player = CanvasPlayer(recording: recording, showsText: showsText)
             player.play(recording.ops, in: ctx, base: CGAffineTransform(scaleX: k, y: k))
         }
         .aspectRatio(recording.w / recording.h, contentMode: .fit)
@@ -75,9 +77,13 @@ private struct CanvasPlayer {
     }
 
     let recording: ElevationRecording
+    var showsText = true
     var images: [Int: CGImage] = [:]
 
-    init(recording: ElevationRecording) { self.recording = recording }
+    init(recording: ElevationRecording, showsText: Bool = true) {
+        self.recording = recording
+        self.showsText = showsText
+    }
 
     mutating func play(_ ops: [JSONValue], in context: GraphicsContext, base: CGAffineTransform) {
         var ctx = context
@@ -137,7 +143,7 @@ private struct CanvasPlayer {
             case "sr": stroke(Path(CGRect(x: n(1), y: n(2), width: n(3), height: n(4))).applying(st.ctm), &ctx, st)
             case "cr": break // the view is drawn on a clear background
             case "clip": ctx.clip(to: path, style: FillStyle(eoFill: op.indices.contains(1) && op[1] == .bool(true)))
-            case "ft", "st": text(op, &ctx, st)
+            case "ft", "st": if showsText { text(op, &ctx, st) }
             case "img": image(op, &ctx, st)
             default: break
             }
@@ -194,7 +200,7 @@ private struct CanvasPlayer {
         if let ops = src.ops {
             var c = ctx
             c.clip(to: Path(CGRect(x: dx, y: dy, width: dw, height: dh)).applying(st.ctm))
-            var nested = CanvasPlayer(recording: recording)
+            var nested = CanvasPlayer(recording: recording, showsText: showsText)
             nested.play(ops, in: c, base: t)
         } else if let cg = bitmap(i, src) {
             var c = ctx

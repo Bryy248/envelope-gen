@@ -29,8 +29,8 @@ final class EngineHost: NSObject {
     }
 
     /// A non-job operation of the protocol (`quickstart`, `elevation`, `trace`).
-    func request(op: String, input: JSONValue) async throws -> JSONValue {
-        try await call(["op": .string(op), "input": input])
+    func request(op: String, input: JSONValue, onProgress: ((EngineProgress) -> Void)? = nil) async throws -> JSONValue {
+        try await call(["op": .string(op), "input": input], onProgress: onProgress)
     }
 
     /// Run a job on a design. Each job runs in its own worker; cancelling the calling task stops only this job.

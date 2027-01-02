@@ -51,6 +51,8 @@ struct OnboardingView: View {
             .accessibilityHint(role.subtitle)
             .accessibilityAddTraits(picked == role ? .isSelected : [])
         }
+        .cardRows()
+        .brandBackground()
         .navigationTitle("Who are you?")
         .safeAreaInset(edge: .bottom) {
             Button {
@@ -84,6 +86,7 @@ struct OnboardingView: View {
                 Text("Both are optional. You can change them later in Settings.")
             }
         }
+        .brandBackground()
         .navigationTitle("Permissions")
         .navigationBarBackButtonHidden()
         .toolbar {

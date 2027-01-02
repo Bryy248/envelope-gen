@@ -9,6 +9,7 @@ struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @Query private var designs: [Design]
     @State private var confirmDelete = false
+    @AppStorage(Exchange.key) private var fx = Exchange.defaultRate
     var showOnboarding: () -> Void
     var inSheet = false
 
@@ -31,6 +32,17 @@ struct SettingsView: View {
                     Button("Show onboarding again", action: showOnboarding)
                 }
                 Section {
+                    LabeledContent("Rp per US$") {
+                        TextField("17500", value: $fx, format: .number.grouping(.never).locale(Locale(identifier: "en_US_POSIX")))
+                            .keyboardType(.numberPad).multilineTextAlignment(.trailing)
+                    }
+                } header: {
+                    Text("Exchange rate")
+                } footer: {
+                    Text("Used to show the facade cost and instalments in rupiah. Default Rp 17.500.")
+                }
+                if roles.role == .designProfessional { StudioPresetSettings() }
+                Section {
                     LabeledContent("Saved designs", value: "\(designs.count)")
                     Button("Delete all designs", role: .destructive) { confirmDelete = true }
                         .disabled(designs.isEmpty)
@@ -45,6 +57,7 @@ struct SettingsView: View {
                     LabeledContent("Version", value: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "–")
                 }
             }
+            .brandBackground()
             .navigationTitle("Settings")
             .toolbar {
                 if inSheet {

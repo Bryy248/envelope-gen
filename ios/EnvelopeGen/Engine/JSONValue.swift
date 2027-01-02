@@ -43,6 +43,10 @@ enum JSONValue: Sendable, Hashable, Codable {
         if case .object(let o) = self { o[key] } else { nil }
     }
 
+    var string: String? {
+        if case .string(let s) = self { s } else { nil }
+    }
+
     /// Numbers, including the engine's "Infinity", "-Infinity" and "NaN" strings.
     var double: Double? {
         switch self {

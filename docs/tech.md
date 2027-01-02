@@ -3,7 +3,7 @@
 Dokumen hidup. Isinya kondisi kode **sekarang**, bukan rencana. Setiap bagian menyebut spec asalnya; daftar spec ada
 di [specs/README.md](specs/README.md). Diperbarui saat instruksi **merge change** (lihat [../AGENTS.md](../AGENTS.md)).
 
-Terakhir diperbarui: 1 Jan 2027 (sampai spec #012; #013 dan #014 sebagian, lihat "Aplikasi iOS").
+Terakhir diperbarui: 2 Jan 2027 (sampai spec #016; #013 dan #014 sebagian, lihat "Aplikasi iOS").
 
 ## Ringkasan
 
@@ -124,7 +124,7 @@ ulang (dipakai Quickstart iOS; bawaan mati, golden tidak berubah). CFD berjalan 
 | --- | --- |
 | `useDesign` | `params: DesignParams` (`S`), `source` perubahan (`slider` / `commit` / `system`), data OSM |
 | `useResult` | `B`, `M`, `SUN`, status `computing`, fast preview, riwayat dan nilai sebelumnya |
-| `useUi` | landing, `section` aktif, `path` awal, mode Simple/Advanced, job berjalan, toast, catatan per fitur, `lscale` skala warna layer (#008) |
+| `useUi` | landing, `section` aktif, `path` awal, mode Simple/Advanced, job berjalan, toast, catatan per fitur, `lscale` skala warna layer (#008), `studioBg` latar studio `studio`/`site` (#015) |
 | `useLibrary` | Varian tersimpan (IndexedDB) dan pilihan Compare |
 | `useMl` | Hasil Insights (sensitivity, BO, PCA, NSGA-II, KNN, surrogate, dll.), seed, `useBo` (memori saja) |
 | `useHistory` | Undo/redo parameter dan brush panel |
@@ -163,6 +163,7 @@ Perubahan desain lewat `state/actions.ts`: `change(patch)` mencatat undo lalu me
 | `envgen_savings` | localStorage | Nilai what-if Savings |
 | `envgen_fix` | localStorage | Preferensi dialog Fix metric |
 | `envgen_cfd` | localStorage | Preferensi tampilan CFD |
+| `envgen_studio_bg` | localStorage | Latar studio heat, wind & rain: `studio` (gelap, bawaan) atau `site` (#015) |
 | `envgen_render` | localStorage | Render 3D: `{ env, fx }` (#007). Nilai lama `envgen_pbr = '1'` dibaca sekali dan menjadi preset Balanced |
 
 Jaringan luar (opsional): Overpass API untuk bangunan OSM (satu endpoint + retry), Google Fonts.
@@ -223,33 +224,54 @@ Catatan: komentar "legacy v5 `shade`" di `actions.ts` merujuk versi internal HTM
 
 ## Aplikasi iOS
 
-Sumber: #013, #014. Status: fase 1–3 selesai (mesin, app shell, onboarding role, Quickstart, hasil 2D/3D/layer);
-Precedent, Compare, sinkron iCloud, PDF share, dan icon final belum (spec tetap In progress).
+Sumber: #013, #014, #016. Status: tiga mode Cek Fasad (Quickstart, From a photo, Compare types), hasil 2D/3D/layer,
+ekspor, role dan onboarding, dan fitur per role selesai. Belum: sinkron iCloud aktif, dan persiapan rilis (ikon final,
+privacy, TestFlight, ukur di perangkat). Spec #013 dan #014 tetap In progress.
 
 ### Arsitektur
 
 - **Satu mesin hitung.** `src/bridge/protocol.ts` membungkus `runJob` dan data inti dalam protokol JSON. Op:
-  - `run` (job + `summary`: 7 metrik dengan ambang `FIX` dan penghematan Rp dari `ASSUMPTIONS.tariffIdr`);
+  - `run` (job + `summary`: 7 metrik dengan ambang `FIX` dan penghematan Rp dari `ASSUMPTIONS.tariffIdr`;
+    `compareAll` juga membawa `summary` per tipe);
   - `defaults` (params, preset, 98 kota, 8 tipe, 13 material, 5 goal);
-  - `quickstart` (desain dari kota/dinding/tipe/material/goal);
+  - `quickstart` (desain dari kota/dinding/tipe/material/goal; `lat`/`lon` opsional menggantikan koordinat kota);
   - `elevation` (perekam Canvas, layer `plain|heat|wind|runoff`, posisi dinding, legenda);
   - `trace` (How we calculate dari `groundTruth`);
-  - `model` (OBJ dari `objStr`).
+  - `model` (OBJ dari `objStr`);
+  - `precedent` (#013 §2): foto RGBA base64 (≤ 720 px) → job `precedent` web yang sama → `S`, `summary`, dan laporan
+    (kelompok warna, elemen, IoU, ΔE; label map base64). Tes Vitest memastikan hasilnya sama dengan job web.
 
   `npm run build:engine` mem-bundle (esbuild IIFE, Safari 18) ke
-  `ios/EnvelopeGen/Resources/Engine/engine.html` (±712 KB, worker inline) + `engine.json` (versi = 12 digit hash
-  sumber). `tests/unit/iosEngine.test.ts` gagal bila sumber berubah tanpa rebuild.
-- **EngineHost** (`ios/EnvelopeGen/Engine/EngineHost.swift`): WKWebView tersembunyi (JIT; `JSContext` di iOS tanpa
-  JIT), `loadHTMLString` dengan base URL https palsu, data store non-persistent, jaringan diblokir content rule list.
-  Satu Web Worker per job, jadi Cancel (pembatalan Task Swift) hanya menghentikan job itu. Retry sekali bila proses
-  WebContent mati.
+  `ios/EnvelopeGen/Resources/Engine/engine.html` (±713 KB, worker inline) + `engine.json` (versi = 12 digit hash
+  sumber). `tests/unit/iosEngine.test.ts` gagal bila sumber yang dibundel berubah tanpa rebuild (termasuk
+  `lib/storage.ts`).
+- **EngineHost** (`ios/EnvelopeGen/Engine/EngineHost.swift` + `bridge/host.ts`): WKWebView tersembunyi (JIT; `JSContext`
+  di iOS tanpa JIT), `loadHTMLString` dengan base URL https palsu, data store non-persistent, jaringan diblokir content
+  rule list. Worker disiapkan lebih dulu: `run` dan `precedent` selalu mendapat worker yang belum pernah dipakai (cache
+  modul inti tidak boleh memengaruhi angka), gambar dan data memakai ulang worker hangat (maks. 3). Cancel (pembatalan
+  Task Swift) menghentikan worker job itu saja. Retry sekali bila proses WebContent mati.
 - **2D:** `src/bridge/recorder.ts` menjalankan `render/elevation2d.ts` dengan canvas tiruan dan mengirim daftar op;
-  `ElevationCanvas.swift` memutarnya di SwiftUI `Canvas` (vektor, palet terang/gelap).
-- **3D:** `FacadeScene.swift`, RealityKit `ARView` non-AR. OBJ diurai menjadi mesh dengan normal per-face dan UV dari
-  posisi di dinding. Teksturnya gambar 2D layer yang sama (dipotong ke dinding), ditambah kaca, pelat lantai, massa
-  bangunan, tanah, matahari, dan cahaya isi. Orbit: geser, cubit, ketuk dua kali.
-- **Data:** SwiftData `Design` (params, summary, versi mesin; properti bawaan/opsional agar siap CloudKit). Role di
-  UserDefaults + iCloud key-value. Argumen `-uiTest` = data in-memory dan role kosong.
+  `ElevationCanvas.swift` memutarnya di SwiftUI `Canvas` (vektor, palet terang/gelap; `showsText: false` untuk
+  thumbnail dan tekstur).
+- **3D:** `FacadeScene.swift`, RealityKit `ARView` non-AR. OBJ diurai di luar main thread menjadi mesh dengan normal
+  per-face dan UV dari posisi di dinding. Tekstur = gambar 2D layer yang sama; ganti layer hanya menukar tekstur di
+  ARView yang sama. Di dalam daftar orbit hanya geser horizontal; full screen bebas.
+- **DrawingStore** (`Engine/DesignViewer.swift`): cache bersama per desain (kunci JSON params dengan key terurut + tema,
+  3 desain terakhir) berisi elevasi per layer, tekstur, dan geometri; satu permintaan per kunci walau diminta beberapa
+  tampilan; layer terpilih dulu, tiga lainnya paralel.
+- **Ekspor** (`Features/Result/Export.swift`): PDF report A4 (ringkasan, layer, ground truth; gambar raster 2×, ±820 KB),
+  brief klien 1 halaman (Design professional), OBJ, teks; semua lewat share sheet, nama file dari nama proyek.
+- **Data:**
+  - SwiftData `Design` (project, facade, title, source `quickstart|photo|compare`, params, summary, versi mesin,
+    `units`) dan `StudioPreset` (nama, tipe, material, goal). Semua properti punya bawaan agar siap CloudKit.
+  - Role di UserDefaults + iCloud key-value. UserDefaults lain: `fxIdr` (kurs Rp/US$, bawaan 17.500, estimate),
+    `preQualifier` (jawaban "1,0,,1").
+  - Foto dari "From a photo" hanya di memori; tidak disimpan dan tidak diunggah.
+  - Argumen `-uiTest` = data in-memory, role kosong, dan tombol "Use the test photo".
+- **Fitur per role** (#016): hitungan murni di `Features/Roles/RoleTools.swift` (cicilan anuitas, pre-qualifier,
+  ringkasan multi-unit, sertifikasi indikatif, teks belajar), tampilan di `RoleViews.swift`. Payback mesin tetap memakai
+  US$0,12/kWh (paritas legacy); bagian Monthly menghitung "Payback at your rate" = capex × kurs / hemat Rp setahun.
+  Payback ringkasan multi-unit memakai basis mesin (rata-rata tertimbang), jadi satu desain sama dengan hasilnya.
 - iPhone dan iPad (satu target, iOS 18, Swift 6 strict concurrency), bundle `com.brian.envelopegen`, UI bahasa
   Inggris.
 
@@ -258,11 +280,12 @@ Precedent, Compare, sinkron iCloud, PDF share, dan icon final belum (spec tetap 
 | Perintah (dari `ios/`) | Isi |
 | --- | --- |
 | `xcodegen` | Membuat ulang `EnvelopeGen.xcodeproj` setelah menambah file |
-| `xcodebuild test -scheme EnvelopeGen -destination 'platform=iOS Simulator,name=iPhone 17 Pro'` | Swift Testing (paritas 60 skenario golden toleransi 1e-9, host mesin, katalog, Quickstart, OBJ) + tes UI |
+| `xcodebuild test -scheme EnvelopeGen -destination 'platform=iOS Simulator,name=iPhone 17 Pro'` | Swift Testing 24 (paritas 60 skenario golden toleransi 1e-9, host mesin, ekspor, foto, fitur role) + tes UI 9 alur (Quickstart, Compare, From a photo, satu per role, Settings) |
 | `npm run ios:fixture` (dari `envelope-gen/`) | Memilih ulang 60 skenario paritas dan memverifikasinya di Node |
 
 Tes UI masih XCTest: Xcode 27.2 memblokir `import Testing` di bundle tes UI (`_Testing_Unavailable`). Pindah ke
-`@Test` saat Xcode 27.3. Jalankan juga di simulator iPad.
+`@Test` saat Xcode 27.3. Jalankan juga di simulator iPad. Screenshot tes ditulis ke folder `SHOTS`
+(`TEST_RUNNER_SHOTS=/path xcodebuild test …`).
 
 ### Gotcha iOS
 
@@ -274,3 +297,12 @@ Tes UI masih XCTest: Xcode 27.2 memblokir `import Testing` di bundle tes UI (`_T
 - Label aksesibilitas baris dengan judul + subjudul = judul saja (subjudul jadi hint), supaya VoiceOver dan tes UI
   menemukannya.
 - Tombol yang tertutup bar bawah (`safeAreaInset`) ikut terklik oleh tes; scroll dulu.
+- `Color.accentColor` mengikuti tint induk (tab memakai `TabAccent`); isi layar memakai `Color("AccentColor")`.
+- Angka koordinat dan kurs memakai format `en_US_POSIX`: dengan locale Indonesia "-6.1754" terbaca -6.
+- Wizard menyembunyikan tab bar; selesai wizard, ganti `path = [.result(design)]` (bukan `append`) supaya tab bar
+  kembali dan Back menuju Check.
+- Model wizard yang di-reset di `onChange(of: path)` bisa tertinggal oleh closure tombol bila path diubah saat sheet
+  menutup; jalur dari sheet (pre-qualifier) memakai model sendiri yang di-reset sebelum navigasi.
+- Swift Testing: `#expect(a.allSatisfy(\.x))` tidak terkompilasi (key path dianggap bisa throw); pakai closure.
+  Literal bilangan bulat di `#expect(x == 10_000 * 17_500 / 60)` dihitung sebagai `Int`.
+- Edit mode bawaan `List` untuk memilih baris memunculkan tombol hapus; Saved memakai baris centang sendiri.

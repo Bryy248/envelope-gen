@@ -15,6 +15,13 @@ enum Format {
         return "Rp \(n)"
     }
 
+    /// "Rp 15.3 M" for tight tables (millions of rupiah, one decimal)
+    static func rupiahShort(_ v: Double) -> String {
+        guard v.isFinite else { return "–" }
+        if abs(v) < 1_000_000 { return rupiah(v) }
+        return "Rp \((v / 1_000_000).formatted(.number.precision(.fractionLength(1)).locale(Locale(identifier: "en_US")))) M"
+    }
+
     static func years(_ v: Double) -> String {
         guard v.isFinite, v <= 99 else { return "over 99 years" }
         return "\(v.formatted(.number.precision(.fractionLength(1)).locale(Locale(identifier: "en_US")))) years"

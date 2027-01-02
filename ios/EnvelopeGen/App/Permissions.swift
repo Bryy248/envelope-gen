@@ -32,7 +32,8 @@ final class Permissions: NSObject {
     override init() {
         super.init()
         manager.delegate = self
-        manager.desiredAccuracy = kCLLocationAccuracyReduced
+        // precise when the user allows it, so "Use my location" can set the exact site
+        manager.desiredAccuracy = kCLLocationAccuracyBest
         refresh()
     }
 

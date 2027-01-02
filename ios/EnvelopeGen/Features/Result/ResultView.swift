@@ -11,8 +11,12 @@ struct ResultView: View {
     @State private var howWeCalculate = false
     @State private var balancing: EngineProgress?
     @State private var balanceTask: Task<Void, Never>?
-    @State private var units = 1
+    @AppStorage(Exchange.key) private var fx = Exchange.defaultRate
+    @State private var tenor = 24
+    @State private var interest = 0.0
     @State private var error: String?
+    @State private var exporting = false
+    @State private var exported: ExportedFile?
 
     private var summary: ResultSummary? { design.summaryValue }
     private var role: Role { roles.role ?? .designProfessional }
@@ -30,14 +34,34 @@ struct ResultView: View {
                 details
             }
         }
-        .navigationTitle(design.title)
+        // the project name is the title; the system title menu renames it (revision 2 Jan 2027)
+        .brandBackground()
+        .navigationTitle(Binding(
+            get: { design.projectName },
+            set: { design.project = $0.trimmingCharacters(in: .whitespacesAndNewlines) == Design.untitled ? "" : $0 }
+        ))
         .navigationBarTitleDisplayMode(.inline)
+        .toolbarRole(.editor)
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
-                ShareLink(item: shareText, subject: Text(design.title)) {
-                    Label("Share", systemImage: "square.and.arrow.up")
+                if exporting {
+                    ProgressView()
+                } else {
+                    Menu("Export", systemImage: "square.and.arrow.up") {
+                        Button("PDF report", systemImage: "doc.richtext") { export(Export.pdf) }
+                        Button("3D model (OBJ)", systemImage: "cube") { export(Export.obj) }
+                        if role == .designProfessional {
+                            Button("Client brief (1 page)", systemImage: "doc.text") { export(Export.brief) }
+                        }
+                        ShareLink(item: shareText, subject: Text(design.projectName)) {
+                            Label("Summary", systemImage: "text.alignleft")
+                        }
+                    }
                 }
             }
+        }
+        .sheet(item: $exported) { file in
+            ShareSheet(items: [file.url]).ignoresSafeArea()
         }
         .sheet(isPresented: $howWeCalculate) {
             HowWeCalculateSheet(params: design.paramsValue)
@@ -50,8 +74,12 @@ struct ResultView: View {
 
     private var details: some View {
         List {
-            if sizeClass != .regular {
-                Section { drawing }
+            Section {
+                VStack(alignment: .leading, spacing: 2) {
+                    if !design.facade.isEmpty { Text(design.facade).font(.headline) }
+                    Text(design.title).font(.subheadline).foregroundStyle(.secondary)
+                }
+                if sizeClass != .regular { drawing }
             }
             if let summary {
                 if role.savingsFirst { savingsSection(summary.savings) }
@@ -71,6 +99,11 @@ struct ResultView: View {
                     Text("Cooling is checked against SNI 6389; the other goals are design targets.")
                 }
                 if !role.savingsFirst { savingsSection(summary.savings) }
+                if role == .homeOwner {
+                    monthlySection(summary.savings)
+                    HomeAdjustSection(design: design)
+                }
+                if role == .developer || role == .designProfessional { certificationSection(summary) }
             }
             Section {
                 Button("How we calculate", systemImage: "function") { howWeCalculate = true }
@@ -91,11 +124,12 @@ struct ResultView: View {
     @ViewBuilder
     private func savingsSection(_ s: Savings) -> some View {
         Section {
-            LabeledContent("Saves per year", value: Format.rupiah(s.idrPerYear * Double(units)))
+            LabeledContent("Saves per year", value: Format.rupiah(s.idrPerYear * Double(design.units)))
             LabeledContent("Payback", value: Format.years(s.payback))
-            LabeledContent("Energy saved", value: "\(Int(s.kwhSaved * Double(units)).formatted()) kWh a year")
+            LabeledContent("Energy saved", value: "\(Int(s.kwhSaved * Double(design.units)).formatted()) kWh a year")
             if role.asksUnits {
-                Stepper("\(units) units", value: $units, in: 1...2000)
+                // stored per design, so Saved can add designs up (#016)
+                Stepper("\(design.units) units", value: $design.units, in: 1...2000)
             }
         } header: {
             Text("Savings")
@@ -104,10 +138,72 @@ struct ResultView: View {
         }
     }
 
+    /// Home owner (#016): the facade in monthly instalments against the monthly saving.
+    @ViewBuilder
+    private func monthlySection(_ s: Savings) -> some View {
+        let m = Finance.monthly(s, fx: fx, months: tenor, annualRatePercent: interest)
+        Section {
+            Picker("Instalments", selection: $tenor) {
+                ForEach(Finance.tenors, id: \.self) { Text("\($0) mo").tag($0) }
+            }
+            .pickerStyle(.segmented)
+            LabeledContent("Interest a year (%)") {
+                TextField("0", value: $interest, format: .number.precision(.fractionLength(0...2)).locale(Locale(identifier: "en_US_POSIX")))
+                    .keyboardType(.decimalPad).multilineTextAlignment(.trailing)
+            }
+            LabeledContent("Instalment a month", value: Format.rupiah(m.instalment))
+            LabeledContent("Saving a month", value: Format.rupiah(m.saving))
+            LabeledContent(m.net >= 0 ? "You keep a month" : "You add a month", value: Format.rupiah(abs(m.net)))
+            LabeledContent("Payback at your rate", value: Format.years(m.paybackYears))
+        } header: {
+            Text("Monthly")
+        } footer: {
+            Text("Facade cost \(Format.rupiah(s.capex * fx)) at Rp \(Int(fx).formatted(.number.locale(Locale(identifier: "id_ID")))) per US$ (change in Settings), savings at the PLN tariff. Payback above uses US$0.12 per kWh, so it can differ. Estimate, not a financing offer.")
+        }
+    }
+
+    /// Developer and Design professional (#016): distance to three rating thresholds, indicative only.
+    private func certificationSection(_ s: ResultSummary) -> some View {
+        Section {
+            ForEach(Certification.items(s)) { item in
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        Text(item.name).font(.subheadline.weight(.semibold))
+                        Spacer()
+                        Label(item.met ? "Met" : "Not yet", systemImage: item.met ? "checkmark.circle.fill" : "circle.dashed")
+                            .font(.caption)
+                            .foregroundStyle(item.met ? .green : .secondary)
+                    }
+                    ProgressView(value: item.progress).tint(item.met ? .green : Color.tangerine)
+                    Text(item.detail).font(.caption)
+                    Text(item.note).font(.caption2).foregroundStyle(.secondary)
+                }
+                .padding(.vertical, 2)
+                .accessibilityElement(children: .combine)
+            }
+        } header: {
+            Text("Certification")
+        } footer: {
+            Text("Indicative only. Not an assessment.")
+        }
+    }
+
+    private func export(_ make: @escaping @MainActor (Design) async throws -> URL) {
+        exporting = true
+        error = nil
+        Task {
+            defer { exporting = false }
+            do { exported = ExportedFile(url: try await make(design)) } catch {
+                self.error = "Export failed: \(error.localizedDescription)"
+            }
+        }
+    }
+
     private var shareText: String {
-        guard let s = summary else { return design.title }
+        guard let s = summary else { return design.projectName }
+        let head = [design.projectName, [design.facade, design.title].filter { !$0.isEmpty }.joined(separator: " · ")]
         let lines = s.metrics.map { "\($0.label): \(Format.metric($0)) \($0.unit) (\($0.pass ? "pass" : "fail"), goal \(Format.target($0)))" }
-        return ([design.title] + lines + ["Saves \(Format.rupiah(s.savings.idrPerYear)) a year, payback \(Format.years(s.savings.payback))."])
+        return (head + lines + ["Saves \(Format.rupiah(s.savings.idrPerYear)) a year, payback \(Format.years(s.savings.payback))."])
             .joined(separator: "\n")
     }
 
@@ -173,6 +269,7 @@ struct MetricRow: View {
 
 struct HowWeCalculateSheet: View {
     let params: JSONValue
+    @Environment(RoleStore.self) private var roles
     @Environment(\.dismiss) private var dismiss
     @State private var trace: CalculationTrace?
     @State private var error: String?
@@ -187,6 +284,15 @@ struct HowWeCalculateSheet: View {
                     Text("Two separate claims")
                 }
                 if let trace {
+                    Section {
+                        // Student or lecturer (#016): the same steps one at a time, with why
+                        NavigationLink {
+                            LearnSteps(trace: trace).brandBackground()
+                        } label: {
+                            Label("Learn step by step", systemImage: "graduationcap")
+                                .fontWeight(roles.role == .education ? .semibold : .regular)
+                        }
+                    }
                     ForEach(trace.groups.filter { !$0.steps.isEmpty }) { g in
                         Section(g.group) {
                             ForEach(g.steps) { s in
@@ -221,4 +327,9 @@ struct HowWeCalculateSheet: View {
             do { trace = try await EngineHost.shared.trace(params) } catch { self.error = error.localizedDescription }
         }
     }
+}
+
+struct ExportedFile: Identifiable {
+    let url: URL
+    var id: URL { url }
 }

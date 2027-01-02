@@ -8,6 +8,9 @@ final class QuickstartModel {
     enum Step: Hashable { case location, wall, facade, goal }
 
     var city: Int?
+    /// exact site; when set, `city` is the nearest city
+    var lat: Double?
+    var lon: Double?
     var az = 270
     var width = 14.0
     var height = 10.0
@@ -16,6 +19,8 @@ final class QuickstartModel {
     var goal = "bal"
     /// Developer role: savings × units.
     var units = 1
+    /// the name the check is saved under
+    var project = ""
 
     private(set) var progress: EngineProgress?
     private(set) var error: String?
@@ -24,7 +29,8 @@ final class QuickstartModel {
     var running: Bool { task != nil }
 
     var input: QuickstartInput? {
-        city.map { QuickstartInput(city: $0, az: az, w: width, h: height, ftype: ftype, mat: mat, goal: goal) }
+        city.map { QuickstartInput(city: $0, lat: lat, lon: lon, az: az, w: width, h: height, ftype: ftype, mat: mat,
+                                   goal: goal) }
     }
 
     func canContinue(from step: Step) -> Bool {
@@ -35,6 +41,28 @@ final class QuickstartModel {
         }
     }
 
+    /// Set an exact site; the nearest city supplies the climate data and the name.
+    func setSite(lat: Double, lon: Double, catalog: EngineCatalog) {
+        guard (-90...90).contains(lat), (-180...180).contains(lon) else { return }
+        self.lat = (lat * 1e5).rounded() / 1e5
+        self.lon = (lon * 1e5).rounded() / 1e5
+        city = catalog.nearestCity(lat: lat, lon: lon)
+    }
+
+    /// Pick a city from the list: its own coordinates, no exact site.
+    func setCity(_ i: Int) {
+        city = i
+        lat = nil
+        lon = nil
+    }
+
+    /// "-6.17540, 106.82720" when an exact site is set
+    var siteText: String? {
+        guard let lat, let lon else { return nil }
+        return "\(lat.formatted(.number.precision(.fractionLength(5)).locale(Locale(identifier: "en_US")))), " +
+            "\(lon.formatted(.number.precision(.fractionLength(5)).locale(Locale(identifier: "en_US"))))"
+    }
+
     /// Keep the material valid for the facade type.
     func setType(_ type: String, catalog: EngineCatalog) {
         ftype = type
@@ -43,7 +71,7 @@ final class QuickstartModel {
     }
 
     /// Build the design, run Auto-design with the picked material kept, and hand back the finished check.
-    func run(engine: EngineHost, cityName: String, onDone: @escaping (Design) -> Void) {
+    func run(engine: EngineHost, cityName: String, facadeName: String, onDone: @escaping (Design) -> Void) {
         guard let input, task == nil else { return }
         error = nil
         progress = EngineProgress(fraction: 0, message: "Setting up the design…")
@@ -56,9 +84,10 @@ final class QuickstartModel {
                 guard let S = out["S"], let summary = try out["summary"]?.decode(ResultSummary.self) else {
                     throw EngineError.badReply
                 }
-                let title = "\(cityName), \(Format.direction(input.az).lowercased()) wall"
-                onDone(Design(title: title, source: .quickstart, params: S, summary: summary,
-                              engineVersion: engine.version ?? ""))
+                let place = siteText.map { "Site \($0) near \(cityName)" } ?? cityName
+                let title = "\(place), \(Format.direction(input.az).lowercased()) wall"
+                onDone(Design(project: project, facade: facadeName, title: title, source: .quickstart, params: S,
+                              summary: summary, engineVersion: engine.version ?? ""))
             } catch is CancellationError {
                 // the user stopped it; nothing to show
             } catch {

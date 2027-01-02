@@ -126,6 +126,15 @@ describe('engine protocol', () => {
     });
   });
 
+  it('uses an exact site instead of the city coordinates when given', async () => {
+    const [r] = await run({
+      id: 15,
+      op: 'quickstart',
+      input: { city: 0, lat: -6.1754, lon: 106.8272, az: 270, w: 14, h: 10, ftype: 'perf', mat: 'alu', goal: 'cool' },
+    });
+    expect((r as { value: unknown }).value).toMatchObject({ lat: -6.1754, lon: 106.8272 });
+  });
+
   it('adds the glance metrics with pass thresholds and rupiah savings to every result', async () => {
     const replies = await run({ id: 4, op: 'run', job: { kind: 'compute' }, input: { S: defaultParams() } });
     const v = (
@@ -241,5 +250,60 @@ describe('elevation recorder', () => {
       expect(kinds.has('fr') || kinds.has('f')).toBe(true);
       expect(rec.ops.length).toBeGreaterThan(20);
     }
+  });
+});
+
+describe('from a photo', () => {
+  // a synthetic facade: light wall, a 4 × 3 grid of dark windows
+  const W = 160,
+    H = 120;
+  const rgba = new Uint8ClampedArray(W * H * 4);
+  for (let y = 0; y < H; y++)
+    for (let x = 0; x < W; x++) {
+      const win = x % 40 > 8 && x % 40 < 32 && y % 40 > 10 && y % 40 < 30;
+      rgba.set(win ? [40, 60, 90, 255] : [214, 208, 196, 255], (y * W + x) * 4);
+    }
+  const photo = { w: W, h: H, rgba: Buffer.from(rgba).toString('base64') };
+
+  it('gives exactly what the web precedent job gives for the same photo', async () => {
+    const S = defaultParams();
+    const replies = await run({ id: 1, op: 'precedent', input: { S, photo } });
+    const last = replies.at(-1)!;
+    expect(last.kind).toBe('result');
+    const v = (last as { value: Record<string, unknown> }).value as {
+      S: { w: number; h: number; components: unknown[]; img: unknown; imgPend: unknown };
+      precedent: { clusters: unknown[]; labelMap: string; aw: number; ah: number; iou: number };
+      summary: { metrics: unknown[] };
+    };
+    const { runJob } = await import('../../src/workers/jobs');
+    const { luminance } = await import('../../src/core/image/match');
+    const web = await runJob(
+      { kind: 'precedent', labels: {}, floorH: 3.2 },
+      {
+        S: { ...S, imgPend: { w: W, h: H, L: luminance(rgba, W, H), rgb: rgba, hi: { w: W, h: H, rgb: rgba } } },
+        osm: { boxes: [], src: '' },
+        xt: (await import('../../src/core/context')).DEFAULT_TARGETS,
+        seed: null,
+      },
+      () => {},
+    );
+    // component ids come from the clock; everything else must match
+    const noIds = (S: unknown) => JSON.parse(JSON.stringify(S).replace(/"id":"c[0-9a-z]+"/g, '"id":""'));
+    expect(noIds(v.S)).toEqual(noIds(toJson(web.S)));
+    expect(v.S.imgPend).toBeNull();
+    expect(v.S.components.length).toBeGreaterThan(0);
+    expect(Buffer.from(v.precedent.labelMap, 'base64')).toEqual(Buffer.from(web.precedent!.labelMap));
+    expect(v.precedent.aw * v.precedent.ah).toBe(web.precedent!.labelMap.length);
+    expect(v.summary.metrics).toHaveLength(7);
+    expect(replies.some((r) => r.kind === 'progress')).toBe(true);
+  });
+
+  it('refuses a photo whose pixels do not match its size', async () => {
+    const replies = await run({
+      id: 2,
+      op: 'precedent',
+      input: { S: defaultParams(), photo: { ...photo, w: W + 1 } },
+    });
+    expect(replies.at(-1)).toMatchObject({ kind: 'error', message: 'The photo size does not match its pixels.' });
   });
 });

@@ -19,6 +19,8 @@ import {
 import { computeDesign } from '../core/evaluate';
 import { objStr } from '../core/export/formats';
 import { FIX, FIX_KEYS } from '../core/fixMetric';
+import { luminance } from '../core/image/match';
+import type { PixelLabel } from '../core/image/precedent';
 import { ASSUMPTIONS } from '../core/physics/ottv';
 import { heatCol, runoffCol } from '../core/physics/wind';
 import { groundTruth, GROUPS } from '../core/trace';
@@ -30,8 +32,11 @@ import { parseColor, RecCanvas, record } from './recorder';
 
 /** What the Quickstart wizard collects. */
 export interface QuickstartInput {
-  /** index into ALL_CITIES */
+  /** index into ALL_CITIES (the nearest city when an exact site is given) */
   city: number;
+  /** exact site, degrees; when given they replace the city's coordinates */
+  lat?: number;
+  lon?: number;
   /** direction the wall faces, degrees from north (0, 45, … 315) */
   az: number;
   /** wall width and height, m */
@@ -52,7 +57,17 @@ export type EngineRequest =
       input: { S: DesignParams; width: number; scheme: 'light' | 'dark'; layer?: ElevationLayer };
     }
   | { id: number; op: 'trace'; input: { S: DesignParams } }
-  | { id: number; op: 'model'; input: { S: DesignParams } };
+  | { id: number; op: 'model'; input: { S: DesignParams } }
+  | { id: number; op: 'precedent'; input: PrecedentInput };
+
+/** From a photo: the base design (site and wall), the photo as RGBA bytes in base64 (at most 720 px on the long side,
+ * never stored), and the user's label corrections. */
+export interface PrecedentInput {
+  S: DesignParams;
+  photo: { w: number; h: number; rgba: string };
+  labels?: Record<number, PixelLabel>;
+  floorH?: number;
+}
 
 export type EngineReply =
   | { id: number; kind: 'result'; value: unknown }
@@ -100,8 +115,8 @@ export function quickstartParams(q: QuickstartInput): DesignParams {
   const c = ALL_CITIES[q.city];
   if (!c) throw new Error(`Unknown city ${q.city}`);
   Object.assign(S, {
-    lat: c[1],
-    lon: c[2],
+    lat: q.lat ?? c[1],
+    lon: q.lon ?? c[2],
     epw: null,
     az: q.az,
     w: q.w,
@@ -222,6 +237,35 @@ export function trace(S: DesignParams) {
   };
 }
 
+const fromBase64 = (s: string) => Uint8ClampedArray.from(atob(s), (c) => c.charCodeAt(0));
+const toBase64 = (a: Uint8Array) => {
+  let s = '';
+  for (let i = 0; i < a.length; i += 0x8000) s += String.fromCharCode(...a.subarray(i, i + 0x8000));
+  return btoa(s);
+};
+
+/** The web's precedent job (`state/precedent.ts` → `precedent` in the worker) on a photo sent from the app. The label map
+ * goes back as base64 (one byte per pixel, index into LABELS), like the photo. */
+export async function precedent(p: PrecedentInput, progress: (f: number, m?: string) => void) {
+  const { w, h } = p.photo,
+    rgb = fromBase64(p.photo.rgba);
+  if (rgb.length !== w * h * 4) throw new Error('The photo size does not match its pixels.');
+  const S: DesignParams = { ...p.S, img: null, imgPend: { w, h, L: luminance(rgb, w, h), rgb, hi: { w, h, rgb } } };
+  const out = await runJob(
+    { kind: 'precedent', labels: p.labels ?? {}, floorH: p.floorH ?? 3.2 },
+    { S, osm: { boxes: [], src: '' }, xt: DEFAULT_TARGETS, seed: null },
+    progress,
+  );
+  if (!out.precedent) throw new Error(out.message || 'Could not read the photo.');
+  const { labelMap, ...report } = out.precedent;
+  const M = out.result?.M as Metrics | undefined;
+  return {
+    ...out,
+    precedent: { ...report, labelMap: toBase64(labelMap) },
+    ...(M && { summary: summary(M) }),
+  };
+}
+
 /** Handle one request; progress and the final reply go through `post`. Errors become an error reply. */
 export async function handle(req: EngineRequest, post: (r: EngineReply) => void): Promise<void> {
   const ok = (value: unknown) => post({ id: req.id, kind: 'result', value: toJson(value) });
@@ -237,6 +281,10 @@ export async function handle(req: EngineRequest, post: (r: EngineReply) => void)
         return ok(trace(req.input.S));
       case 'model':
         return ok(model(req.input.S));
+      case 'precedent':
+        return ok(
+          await precedent(req.input, (fraction, message) => post({ id: req.id, kind: 'progress', fraction, message })),
+        );
       case 'run': {
         const input: JobInput = {
           S: req.input.S,
